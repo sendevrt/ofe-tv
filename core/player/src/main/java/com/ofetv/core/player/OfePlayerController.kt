@@ -10,6 +10,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.ofetv.core.data.preferences.BufferProfile
+import com.ofetv.core.data.preferences.DecoderMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -65,6 +67,8 @@ class OfePlayerController(
 
     private var currentUserAgent: String = PlayerFactory.DEFAULT_USER_AGENT
     private var currentReferrer: String? = null
+    private var currentDecoderMode: DecoderMode = DecoderMode.AUTO
+    private var currentBufferProfile: BufferProfile = BufferProfile.BALANCED
     private var sleepTimerJob: Job? = null
 
     private val listener = object : Player.Listener {
@@ -156,15 +160,29 @@ class OfePlayerController(
         userAgent: String? = null,
         referrer: String? = null,
         startPositionMs: Long = 0L,
+        decoderMode: DecoderMode = DecoderMode.AUTO,
+        bufferProfile: BufferProfile = BufferProfile.BALANCED,
     ): ExoPlayer {
         val targetAgent = userAgent?.ifBlank { null } ?: PlayerFactory.DEFAULT_USER_AGENT
         val targetRef = referrer?.ifBlank { null }
 
-        if (_exoPlayer == null || targetAgent != currentUserAgent || targetRef != currentReferrer) {
+        if (_exoPlayer == null ||
+            targetAgent != currentUserAgent ||
+            targetRef != currentReferrer ||
+            decoderMode != currentDecoderMode ||
+            bufferProfile != currentBufferProfile
+        ) {
             release()
             currentUserAgent = targetAgent
             currentReferrer = targetRef
-            _exoPlayer = playerFactory.createPlayer(targetAgent, targetRef).also {
+            currentDecoderMode = decoderMode
+            currentBufferProfile = bufferProfile
+            _exoPlayer = playerFactory.createPlayer(
+                userAgent = targetAgent,
+                referrer = targetRef,
+                decoderMode = decoderMode,
+                bufferProfile = bufferProfile,
+            ).also {
                 it.addListener(listener)
             }
         }

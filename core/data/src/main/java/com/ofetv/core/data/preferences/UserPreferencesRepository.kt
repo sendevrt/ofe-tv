@@ -22,6 +22,24 @@ enum class AccentTheme(val label: String, val primaryArgb: Long) {
     TERRACOTTA("Terracotta", 0xFFEA580C),
 }
 
+enum class DecoderMode(val label: String) {
+    AUTO("Auto (Fallback)"),
+    HARDWARE_ONLY("Hardware Only"),
+    SOFTWARE_PREFERRED("Software Preferred"),
+}
+
+enum class BufferProfile(
+    val label: String,
+    val minBufferMs: Int,
+    val maxBufferMs: Int,
+    val playbackStartMs: Int,
+    val rebufferMs: Int,
+) {
+    LOW_LATENCY("Fast Zap", 5_000, 15_000, 750, 1_500),
+    BALANCED("Balanced", 15_000, 45_000, 1_500, 3_000),
+    LARGE_BUFFER("Anti-Stutter", 30_000, 90_000, 3_000, 6_000),
+}
+
 data class SmbConfig(
     val enabled: Boolean = false,
     val host: String = "",
@@ -42,6 +60,11 @@ data class AppPreferences(
     val autoFrameRateEnabled: Boolean = true,
     val smbConfig: SmbConfig = SmbConfig(),
     val tmdbApiKey: String = "",
+    val autoPlayLastChannel: Boolean = false,
+    val startOnBoot: Boolean = false,
+    val epgTimeOffsetHours: Int = 0,
+    val decoderMode: DecoderMode = DecoderMode.AUTO,
+    val bufferProfile: BufferProfile = BufferProfile.BALANCED,
 )
 
 @Singleton
@@ -62,11 +85,18 @@ class UserPreferencesRepository @Inject constructor(
         val SMB_USER = stringPreferencesKey("smb_user")
         val SMB_PASS = stringPreferencesKey("smb_pass")
         val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
+        val AUTO_PLAY_LAST = booleanPreferencesKey("auto_play_last_channel")
+        val START_ON_BOOT = booleanPreferencesKey("start_on_boot")
+        val EPG_OFFSET_HOURS = androidx.datastore.preferences.core.intPreferencesKey("epg_offset_hours")
+        val DECODER_MODE = stringPreferencesKey("decoder_mode")
+        val BUFFER_PROFILE = stringPreferencesKey("buffer_profile")
     }
 
     val preferences: Flow<AppPreferences> = dataStore.data.map { prefs ->
         val themeName = prefs[Keys.ACCENT_THEME]
         val theme = AccentTheme.entries.firstOrNull { it.name == themeName } ?: AccentTheme.AFRICAN_GOLD
+        val decoder = DecoderMode.entries.firstOrNull { it.name == prefs[Keys.DECODER_MODE] } ?: DecoderMode.AUTO
+        val buffer = BufferProfile.entries.firstOrNull { it.name == prefs[Keys.BUFFER_PROFILE] } ?: BufferProfile.BALANCED
         AppPreferences(
             disclaimerAccepted = prefs[Keys.DISCLAIMER_ACCEPTED] ?: false,
             parentalControlEnabled = prefs[Keys.PARENTAL_ENABLED] ?: false,
@@ -83,6 +113,11 @@ class UserPreferencesRepository @Inject constructor(
                 password = prefs[Keys.SMB_PASS].orEmpty(),
             ),
             tmdbApiKey = prefs[Keys.TMDB_API_KEY].orEmpty(),
+            autoPlayLastChannel = prefs[Keys.AUTO_PLAY_LAST] ?: false,
+            startOnBoot = prefs[Keys.START_ON_BOOT] ?: false,
+            epgTimeOffsetHours = (prefs[Keys.EPG_OFFSET_HOURS] ?: 0).coerceIn(-12, 12),
+            decoderMode = decoder,
+            bufferProfile = buffer,
         )
     }
 
@@ -154,6 +189,26 @@ class UserPreferencesRepository @Inject constructor(
         dataStore.edit { prefs ->
             prefs[Keys.TMDB_API_KEY] = apiKey.trim()
         }
+    }
+
+    suspend fun setAutoPlayLastChannel(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.AUTO_PLAY_LAST] = enabled }
+    }
+
+    suspend fun setStartOnBoot(enabled: Boolean) {
+        dataStore.edit { prefs -> prefs[Keys.START_ON_BOOT] = enabled }
+    }
+
+    suspend fun setEpgTimeOffsetHours(hours: Int) {
+        dataStore.edit { prefs -> prefs[Keys.EPG_OFFSET_HOURS] = hours.coerceIn(-12, 12) }
+    }
+
+    suspend fun setDecoderMode(mode: DecoderMode) {
+        dataStore.edit { prefs -> prefs[Keys.DECODER_MODE] = mode.name }
+    }
+
+    suspend fun setBufferProfile(profile: BufferProfile) {
+        dataStore.edit { prefs -> prefs[Keys.BUFFER_PROFILE] = profile.name }
     }
 
     companion object {

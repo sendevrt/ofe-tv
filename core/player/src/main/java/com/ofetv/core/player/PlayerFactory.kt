@@ -10,6 +10,8 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.ofetv.core.data.preferences.BufferProfile
+import com.ofetv.core.data.preferences.DecoderMode
 import dagger.hilt.android.qualifiers.ApplicationContext
 import okhttp3.OkHttpClient
 import javax.inject.Inject
@@ -28,6 +30,8 @@ class PlayerFactory @Inject constructor(
     fun createPlayer(
         userAgent: String = DEFAULT_USER_AGENT,
         referrer: String? = null,
+        decoderMode: DecoderMode = DecoderMode.AUTO,
+        bufferProfile: BufferProfile = BufferProfile.BALANCED,
     ): ExoPlayer {
         val headers = buildMap {
             if (!referrer.isNullOrBlank()) {
@@ -48,16 +52,22 @@ class PlayerFactory @Inject constructor(
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
+        val extensionMode = when (decoderMode) {
+            DecoderMode.HARDWARE_ONLY -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF
+            DecoderMode.AUTO -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON
+            DecoderMode.SOFTWARE_PREFERRED -> DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER
+        }
+
         val renderersFactory = DefaultRenderersFactory(context)
-            .setEnableDecoderFallback(true)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            .setEnableDecoderFallback(decoderMode != DecoderMode.HARDWARE_ONLY)
+            .setExtensionRendererMode(extensionMode)
 
         val loadControl = DefaultLoadControl.Builder()
             .setBufferDurationsMs(
-                /* minBufferMs = */ 15_000,
-                /* maxBufferMs = */ 45_000,
-                /* bufferForPlaybackMs = */ 1_500,
-                /* bufferForPlaybackAfterRebufferMs = */ 3_000,
+                bufferProfile.minBufferMs,
+                bufferProfile.maxBufferMs,
+                bufferProfile.playbackStartMs,
+                bufferProfile.rebufferMs,
             )
             .build()
 

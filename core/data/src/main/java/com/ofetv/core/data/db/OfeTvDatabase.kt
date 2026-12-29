@@ -201,6 +201,12 @@ interface ChannelDao {
     @Query("UPDATE channels SET isHidden = :hidden WHERE id = :channelId")
     suspend fun setHidden(channelId: Long, hidden: Boolean)
 
+    @Query("UPDATE channels SET isHidden = 0 WHERE isHidden = 1")
+    suspend fun unhideAllChannels(): Int
+
+    @Query("SELECT COUNT(*) FROM channels WHERE isHidden = 1")
+    fun observeHiddenCount(): Flow<Int>
+
     @Query("UPDATE channels SET name = :newName, groupTitle = :newGroup WHERE id = :channelId")
     suspend fun updateCustomization(channelId: Long, newName: String, newGroup: String)
 

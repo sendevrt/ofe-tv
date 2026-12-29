@@ -16,12 +16,16 @@ import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
 import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.preferences.AppPreferences
+import com.ofetv.core.data.preferences.BufferProfile
+import com.ofetv.core.data.preferences.DecoderMode
 import com.ofetv.core.data.preferences.SmbConfig
 import com.ofetv.core.data.preferences.UserPreferencesRepository
 import com.ofetv.core.data.repository.PlaylistRepository
 import com.ofetv.core.data.update.AppUpdateChecker
 import com.ofetv.core.data.update.UpdateInfo
+import com.ofetv.core.epg.EpgTimeOffsetHelper
 import com.ofetv.core.epg.MediaSyncCoordinator
+import com.ofetv.core.epg.ProgramReminderScheduler
 import com.ofetv.core.player.CatchupUrlResolver
 import com.ofetv.core.player.DvrRecordingManager
 import com.ofetv.core.player.DvrScheduler
@@ -101,6 +105,7 @@ class TvLibraryViewModel @Inject constructor(
     private val backupRestoreManager: BackupRestoreManager,
     private val updateChecker: AppUpdateChecker,
     private val tmdbMetadataClient: TmdbMetadataClient,
+    private val reminderScheduler: ProgramReminderScheduler,
     playerFactory: PlayerFactory,
     epgDao: EpgDao,
 ) : ViewModel() {
@@ -188,7 +193,9 @@ class TvLibraryViewModel @Inject constructor(
             selectedGroup = epgSearch.selectedGroup,
             searchQuery = epgSearch.searchQuery,
             searchResults = epgSearch.searchResults,
-            epgByChannel = epgSearch.epgByChannel,
+            epgByChannel = epgSearch.epgByChannel.mapValues { (_, list) ->
+                EpgTimeOffsetHelper.applyOffset(list, adv.preferences.epgTimeOffsetHours)
+            },
             epgProgramCount = epgSearch.epgProgramCount,
             recordings = adv.recordings,
             recentHistory = misc.recentHistory,
@@ -229,11 +236,14 @@ class TvLibraryViewModel @Inject constructor(
             } else {
                 0L
             }
+            val prefs = uiState.value.appPreferences
             playerController.playStream(
                 streamUrl = channel.streamUrl,
                 userAgent = channel.userAgent,
                 referrer = channel.referrer,
                 startPositionMs = resumeMs,
+                decoderMode = prefs.decoderMode,
+                bufferProfile = prefs.bufferProfile,
             )
             playlistRepository.recordWatchProgress(channel, resumeMs, 0L)
         }
@@ -266,6 +276,39 @@ class TvLibraryViewModel @Inject constructor(
             playlistRepository.setChannelHidden(channel.id, true)
             statusMessage.value = "Hidden ${channel.name}."
         }
+    }
+
+    fun unhideAllChannels() {
+        viewModelScope.launch {
+            val restored = playlistRepository.unhideAllChannels()
+            statusMessage.value = "Restored $restored hidden channel(s)."
+        }
+    }
+
+    fun setDecoderMode(mode: DecoderMode) {
+        viewModelScope.launch { preferencesRepository.setDecoderMode(mode) }
+    }
+
+    fun setBufferProfile(profile: BufferProfile) {
+        viewModelScope.launch { preferencesRepository.setBufferProfile(profile) }
+    }
+
+    fun adjustEpgOffset(deltaHours: Int) {
+        val next = (uiState.value.appPreferences.epgTimeOffsetHours + deltaHours).coerceIn(-12, 12)
+        viewModelScope.launch { preferencesRepository.setEpgTimeOffsetHours(next) }
+    }
+
+    fun toggleAutoPlayLastChannel(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setAutoPlayLastChannel(enabled) }
+    }
+
+    fun toggleStartOnBoot(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setStartOnBoot(enabled) }
+    }
+
+    fun scheduleProgramReminder(channel: Channel, program: EpgProgram) {
+        reminderScheduler.scheduleReminder(channel, program)
+        statusMessage.value = "Reminder set for \"${program.title}\" (5 min before start)."
     }
 
     fun cycleSleepTimer() {

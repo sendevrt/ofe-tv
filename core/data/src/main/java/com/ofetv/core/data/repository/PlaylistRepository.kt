@@ -156,6 +156,10 @@ class PlaylistRepository @Inject constructor(
         channelDao.setHidden(channelId, hidden)
     }
 
+    suspend fun unhideAllChannels(): Int = channelDao.unhideAllChannels()
+
+    fun observeHiddenChannelCount(): Flow<Int> = channelDao.observeHiddenCount()
+
     suspend fun renameChannel(channelId: Long, newName: String, newGroup: String) {
         channelDao.updateCustomization(channelId, newName.trim(), newGroup.trim())
     }

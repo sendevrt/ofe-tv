@@ -64,6 +64,8 @@ import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.PlaylistType
 import com.ofetv.core.data.preferences.AccentTheme
+import com.ofetv.core.data.preferences.BufferProfile
+import com.ofetv.core.data.preferences.DecoderMode
 import com.ofetv.core.data.preferences.SmbConfig
 import com.ofetv.core.data.update.AppUpdateChecker
 
@@ -88,6 +90,23 @@ fun TvAppShell(
 ) {
     val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val accentColor = Color(libraryState.appPreferences.accentTheme.primaryArgb)
+    var hasAutoPlayed by remember { mutableStateOf(false) }
+
+    LaunchedEffect(
+        disclaimerAccepted,
+        libraryState.appPreferences.autoPlayLastChannel,
+        libraryState.recentHistory.size,
+    ) {
+        if (!hasAutoPlayed &&
+            disclaimerAccepted &&
+            libraryState.appPreferences.autoPlayLastChannel &&
+            libraryState.activeChannel == null &&
+            libraryState.recentHistory.isNotEmpty()
+        ) {
+            hasAutoPlayed = true
+            libraryViewModel.playFromHistory(libraryState.recentHistory.first())
+        }
+    }
 
     val tvColors = darkColorScheme(
         primary = accentColor,
@@ -163,6 +182,12 @@ fun TvAppShell(
                     onSaveSmbConfig = libraryViewModel::saveSmbConfig,
                     onTestSmbConfig = libraryViewModel::testSmbConnection,
                     onSaveTmdbKey = libraryViewModel::saveTmdbApiKey,
+                    onSelectDecoderMode = libraryViewModel::setDecoderMode,
+                    onSelectBufferProfile = libraryViewModel::setBufferProfile,
+                    onAdjustEpgOffset = libraryViewModel::adjustEpgOffset,
+                    onToggleAutoPlayLast = libraryViewModel::toggleAutoPlayLastChannel,
+                    onToggleStartOnBoot = libraryViewModel::toggleStartOnBoot,
+                    onRestoreHiddenChannels = libraryViewModel::unhideAllChannels,
                     onAddPlaylist = libraryViewModel::addAndSyncPlaylist,
                     onSyncPlaylist = libraryViewModel::syncPlaylist,
                     onTogglePlaylist = libraryViewModel::togglePlaylist,
@@ -264,6 +289,12 @@ private fun TvMainContent(
     onSaveSmbConfig: (SmbConfig) -> Unit,
     onTestSmbConfig: (SmbConfig) -> Unit,
     onSaveTmdbKey: (String) -> Unit,
+    onSelectDecoderMode: (DecoderMode) -> Unit,
+    onSelectBufferProfile: (BufferProfile) -> Unit,
+    onAdjustEpgOffset: (Int) -> Unit,
+    onToggleAutoPlayLast: (Boolean) -> Unit,
+    onToggleStartOnBoot: (Boolean) -> Unit,
+    onRestoreHiddenChannels: () -> Unit,
     onAddPlaylist: (String, PlaylistType, String, String?, String?, String?, String?) -> Unit,
     onSyncPlaylist: (Long) -> Unit,
     onTogglePlaylist: (Long, Boolean) -> Unit,
@@ -453,6 +484,12 @@ private fun TvMainContent(
                         onSaveSmbConfig = onSaveSmbConfig,
                         onTestSmbConfig = onTestSmbConfig,
                         onSaveTmdbKey = onSaveTmdbKey,
+                        onSelectDecoderMode = onSelectDecoderMode,
+                        onSelectBufferProfile = onSelectBufferProfile,
+                        onAdjustEpgOffset = onAdjustEpgOffset,
+                        onToggleAutoPlayLast = onToggleAutoPlayLast,
+                        onToggleStartOnBoot = onToggleStartOnBoot,
+                        onRestoreHiddenChannels = onRestoreHiddenChannels,
                     )
                 }
             }
@@ -763,6 +800,12 @@ private fun TvSettingsPane(
     onSaveSmbConfig: (SmbConfig) -> Unit,
     onTestSmbConfig: (SmbConfig) -> Unit,
     onSaveTmdbKey: (String) -> Unit,
+    onSelectDecoderMode: (DecoderMode) -> Unit,
+    onSelectBufferProfile: (BufferProfile) -> Unit,
+    onAdjustEpgOffset: (Int) -> Unit,
+    onToggleAutoPlayLast: (Boolean) -> Unit,
+    onToggleStartOnBoot: (Boolean) -> Unit,
+    onRestoreHiddenChannels: () -> Unit,
 ) {
     var pinInput by remember { mutableStateOf("") }
     var restoreInput by remember { mutableStateOf("") }
@@ -803,6 +846,46 @@ private fun TvSettingsPane(
                         "Auto Frame Rate (AFR): OFF"
                     },
                 )
+            }
+        }
+        item {
+            Text(
+                text = "Playback, EPG & System",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFF8FAFC),
+            )
+            Text("Decoder Mode:", color = Color(0xFF94A3B8))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DecoderMode.entries.forEach { mode ->
+                    Button(onClick = { onSelectDecoderMode(mode) }) {
+                        Text(if (state.appPreferences.decoderMode == mode) "✓ ${mode.label}" else mode.label)
+                    }
+                }
+            }
+            Text("Buffer Profile:", color = Color(0xFF94A3B8))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                BufferProfile.entries.forEach { profile ->
+                    Button(onClick = { onSelectBufferProfile(profile) }) {
+                        Text(if (state.appPreferences.bufferProfile == profile) "✓ ${profile.label}" else profile.label)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("EPG Time Offset: ${state.appPreferences.epgTimeOffsetHours}h", color = Color(0xFFF8FAFC))
+                Button(onClick = { onAdjustEpgOffset(-1) }) { Text("-1h") }
+                Button(onClick = { onAdjustEpgOffset(1) }) { Text("+1h") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = { onToggleAutoPlayLast(!state.appPreferences.autoPlayLastChannel) }) {
+                    Text("Auto-Play Last: ${if (state.appPreferences.autoPlayLastChannel) "ON" else "OFF"}")
+                }
+                Button(onClick = { onToggleStartOnBoot(!state.appPreferences.startOnBoot) }) {
+                    Text("Start on Boot: ${if (state.appPreferences.startOnBoot) "ON" else "OFF"}")
+                }
+                Button(onClick = onRestoreHiddenChannels) {
+                    Text("Restore Hidden Channels")
+                }
             }
         }
         item {
