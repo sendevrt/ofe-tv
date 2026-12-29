@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -82,6 +83,7 @@ fun MobilePlayerScreen(
     onSeekForward: () -> Unit,
     onToggleRecord: () -> Unit,
     onCastChannel: () -> Unit,
+    onCycleSleepTimer: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSelectAudio: (TrackOption) -> Unit,
@@ -206,6 +208,13 @@ fun MobilePlayerScreen(
                         Icons.Default.FiberManualRecord,
                         contentDescription = "Record",
                         tint = if (isRecording) Color(0xFFEF4444) else Color.White,
+                    )
+                }
+                IconButton(onClick = onCycleSleepTimer) {
+                    Icon(
+                        Icons.Default.Bedtime,
+                        contentDescription = "Sleep Timer",
+                        tint = if (playbackState.sleepTimerMinutes != null) MaterialTheme.colorScheme.primary else Color.White,
                     )
                 }
                 IconButton(onClick = onCycleAspectRatio) {

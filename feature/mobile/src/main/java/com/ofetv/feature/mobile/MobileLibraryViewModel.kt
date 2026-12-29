@@ -182,17 +182,44 @@ class MobileLibraryViewModel @Inject constructor(
     }
 
     fun playChannel(channel: Channel) {
+        persistActiveWatchProgress()
         activeChannel.value = channel
-        playerController.playStream(
-            streamUrl = channel.streamUrl,
-            userAgent = channel.userAgent,
-            referrer = channel.referrer,
-        )
+        viewModelScope.launch {
+            val resumeMs = if (channel.mediaType != MediaType.LIVE) {
+                playlistRepository.getResumePositionMs(channel.streamUrl)
+            } else {
+                0L
+            }
+            playerController.playStream(
+                streamUrl = channel.streamUrl,
+                userAgent = channel.userAgent,
+                referrer = channel.referrer,
+                startPositionMs = resumeMs,
+            )
+            playlistRepository.recordWatchProgress(channel, resumeMs, 0L)
+        }
     }
 
     fun stopPlayback() {
+        persistActiveWatchProgress()
         playerController.release()
         activeChannel.value = null
+    }
+
+    fun cycleSleepTimer() {
+        val mins = playerController.cycleSleepTimer(viewModelScope) {
+            stopPlayback()
+        }
+        statusMessage.value = if (mins != null) "Sleep timer: ${mins}m" else "Sleep timer off"
+    }
+
+    private fun persistActiveWatchProgress() {
+        val prev = activeChannel.value ?: return
+        val pos = playerController.currentPositionMs()
+        val dur = playerController.durationMs()
+        viewModelScope.launch {
+            playlistRepository.recordWatchProgress(prev, pos, dur)
+        }
     }
 
     fun zapNext() {

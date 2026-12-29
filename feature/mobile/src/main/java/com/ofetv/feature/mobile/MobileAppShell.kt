@@ -116,6 +116,7 @@ fun MobileAppShell(
                         onSeekForward = libraryViewModel::seekForward,
                         onToggleRecord = libraryViewModel::toggleRecordCurrentChannel,
                         onCastChannel = libraryViewModel::castCurrentChannel,
+                        onCycleSleepTimer = libraryViewModel::cycleSleepTimer,
                         onCycleAspectRatio = libraryViewModel::cycleAspectRatio,
                         onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
                         onSelectAudio = libraryViewModel::selectAudioTrack,

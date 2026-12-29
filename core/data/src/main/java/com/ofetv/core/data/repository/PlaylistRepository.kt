@@ -7,6 +7,8 @@ import com.ofetv.core.data.db.ChannelEntity
 import com.ofetv.core.data.db.EpgDao
 import com.ofetv.core.data.db.PlaylistDao
 import com.ofetv.core.data.db.PlaylistEntity
+import com.ofetv.core.data.db.WatchHistoryDao
+import com.ofetv.core.data.db.WatchHistoryEntity
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
@@ -39,6 +41,7 @@ class PlaylistRepository @Inject constructor(
     private val playlistDao: PlaylistDao,
     private val channelDao: ChannelDao,
     private val epgDao: EpgDao,
+    private val watchHistoryDao: WatchHistoryDao,
     private val okHttpClient: OkHttpClient,
     private val m3uParser: M3uParser,
     private val xtreamCodesClient: XtreamCodesClient,
@@ -78,6 +81,32 @@ class PlaylistRepository @Inject constructor(
 
     fun searchChannels(query: String): Flow<List<Channel>> =
         channelDao.searchVisible(query.trim()).map { list -> list.map { it.toDomain() } }
+
+    fun observeRecentHistory(limit: Int = 25): Flow<List<WatchHistoryEntity>> =
+        watchHistoryDao.observeRecent(limit)
+
+    suspend fun getResumePositionMs(streamUrl: String): Long =
+        watchHistoryDao.getByStreamUrl(streamUrl)?.lastPositionMs ?: 0L
+
+    suspend fun recordWatchProgress(channel: Channel, positionMs: Long, durationMs: Long) {
+        watchHistoryDao.upsert(
+            WatchHistoryEntity(
+                streamUrl = channel.streamUrl,
+                channelId = channel.id,
+                channelName = channel.name,
+                groupTitle = channel.groupTitle,
+                mediaType = channel.mediaType.name,
+                logoUrl = channel.logoUrl,
+                lastPositionMs = positionMs.coerceAtLeast(0L),
+                durationMs = durationMs.coerceAtLeast(0L),
+                watchedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun clearWatchHistory() {
+        watchHistoryDao.clearAll()
+    }
 
     fun observeEpgWindow(fromEpochMs: Long, toEpochMs: Long): Flow<Map<String, List<EpgProgram>>> =
         epgDao.observeProgramsInWindow(fromEpochMs, toEpochMs).map { entities ->

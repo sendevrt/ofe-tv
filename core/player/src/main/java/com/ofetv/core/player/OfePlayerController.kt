@@ -10,10 +10,14 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 enum class AspectRatioMode(val label: String) {
     FIT("Fit"),
@@ -39,6 +43,7 @@ data class PlaybackUiState(
     val videoCodec: String? = null,
     val audioCodec: String? = null,
     val aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
+    val sleepTimerMinutes: Int? = null,
     val audioTracks: List<TrackOption> = emptyList(),
     val subtitleTracks: List<TrackOption> = emptyList(),
 )
@@ -60,6 +65,7 @@ class OfePlayerController(
 
     private var currentUserAgent: String = PlayerFactory.DEFAULT_USER_AGENT
     private var currentReferrer: String? = null
+    private var sleepTimerJob: Job? = null
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -149,6 +155,7 @@ class OfePlayerController(
         streamUrl: String,
         userAgent: String? = null,
         referrer: String? = null,
+        startPositionMs: Long = 0L,
     ): ExoPlayer {
         val targetAgent = userAgent?.ifBlank { null } ?: PlayerFactory.DEFAULT_USER_AGENT
         val targetRef = referrer?.ifBlank { null }
@@ -176,8 +183,35 @@ class OfePlayerController(
         }
         player.setMediaItem(MediaItem.fromUri(streamUrl))
         player.prepare()
+        if (startPositionMs > 5_000L) {
+            player.seekTo(startPositionMs)
+        }
         player.playWhenReady = true
         return player
+    }
+
+    fun currentPositionMs(): Long = _exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
+
+    fun durationMs(): Long = _exoPlayer?.duration?.coerceAtLeast(0L) ?: 0L
+
+    fun cycleSleepTimer(scope: CoroutineScope, onExpired: () -> Unit): Int? {
+        val presets = listOf(null, 15, 30, 60, 90, 120)
+        val currentIdx = presets.indexOf(_state.value.sleepTimerMinutes).coerceAtLeast(0)
+        val nextMinutes = presets[(currentIdx + 1) % presets.size]
+
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _state.update { it.copy(sleepTimerMinutes = nextMinutes) }
+
+        if (nextMinutes != null) {
+            sleepTimerJob = scope.launch {
+                delay(nextMinutes * 60_000L)
+                _exoPlayer?.pause()
+                _state.update { it.copy(sleepTimerMinutes = null) }
+                onExpired()
+            }
+        }
+        return nextMinutes
     }
 
     fun togglePlayPause() {
@@ -227,6 +261,9 @@ class OfePlayerController(
     }
 
     fun release() {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        _state.update { it.copy(sleepTimerMinutes = null) }
         _exoPlayer?.removeListener(listener)
         _exoPlayer?.release()
         _exoPlayer = null

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -85,6 +86,7 @@ fun TvPlayerOverlay(
     onJumpToLive: () -> Unit,
     onToggleRecord: () -> Unit,
     onOpenMultiview: () -> Unit,
+    onCycleSleepTimer: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSelectAudio: (TrackOption) -> Unit,
@@ -312,6 +314,13 @@ fun TvPlayerOverlay(
                     }
                     Button(onClick = onOpenMultiview) {
                         Icon(Icons.Default.GridView, contentDescription = "Multiview")
+                    }
+                    Button(onClick = onCycleSleepTimer) {
+                        Icon(Icons.Default.Bedtime, contentDescription = "Sleep Timer")
+                        playbackState.sleepTimerMinutes?.let { mins ->
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("${mins}m")
+                        }
                     }
                     Button(onClick = onCycleAspectRatio) {
                         Icon(Icons.Default.AspectRatio, contentDescription = "Aspect Ratio")

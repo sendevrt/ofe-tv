@@ -59,6 +59,7 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 import coil.compose.AsyncImage
 import com.ofetv.core.data.db.RecordingEntity
+import com.ofetv.core.data.db.WatchHistoryEntity
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.PlaylistType
@@ -130,6 +131,7 @@ fun TvAppShell(
                         onJumpToLive = libraryViewModel::jumpToLiveEdge,
                         onToggleRecord = libraryViewModel::toggleRecordCurrentChannel,
                         onOpenMultiview = { libraryViewModel.openMultiview(active) },
+                        onCycleSleepTimer = libraryViewModel::cycleSleepTimer,
                         onCycleAspectRatio = libraryViewModel::cycleAspectRatio,
                         onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
                         onSelectAudio = libraryViewModel::selectAudioTrack,
@@ -142,6 +144,7 @@ fun TvAppShell(
                     onSelectGroup = libraryViewModel::selectGroup,
                     onSearchQueryChange = libraryViewModel::updateSearchQuery,
                     onPlayChannel = libraryViewModel::playChannel,
+                    onPlayFromHistory = libraryViewModel::playFromHistory,
                     onPlayCatchup = libraryViewModel::playCatchup,
                     onScheduleRecording = libraryViewModel::scheduleProgramRecording,
                     onOpenMultiview = { libraryViewModel.openMultiview() },
@@ -242,6 +245,7 @@ private fun TvMainContent(
     onSelectGroup: (String) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onPlayChannel: (Channel) -> Unit,
+    onPlayFromHistory: (WatchHistoryEntity) -> Unit,
     onPlayCatchup: (Channel, EpgProgram) -> Unit,
     onScheduleRecording: (Channel, EpgProgram) -> Unit,
     onOpenMultiview: () -> Unit,
@@ -324,6 +328,7 @@ private fun TvMainContent(
                         state = state,
                         onSelectGroup = onSelectGroup,
                         onPlayChannel = onPlayChannel,
+                        onPlayFromHistory = onPlayFromHistory,
                     )
                 }
                 TvSection.EPG -> {
@@ -461,6 +466,7 @@ private fun TvLiveChannelsPane(
     state: TvLibraryUiState,
     onSelectGroup: (String) -> Unit,
     onPlayChannel: (Channel) -> Unit,
+    onPlayFromHistory: (WatchHistoryEntity) -> Unit,
 ) {
     if (state.liveChannels.isEmpty()) {
         Text(
@@ -469,6 +475,21 @@ private fun TvLiveChannelsPane(
             color = Color(0xFF94A3B8),
         )
         return
+    }
+
+    if (state.recentHistory.isNotEmpty()) {
+        Text(
+            text = "Recently Watched",
+            style = MaterialTheme.typography.labelLarge,
+            color = Color(0xFF94A3B8),
+        )
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(state.recentHistory.take(10), key = { it.streamUrl }) { entry ->
+                Button(onClick = { onPlayFromHistory(entry) }) {
+                    Text(entry.channelName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
     }
 
     val allGroups = listOf(TvLibraryUiState.GROUP_ALL, TvLibraryUiState.GROUP_FAVORITES) + state.groups

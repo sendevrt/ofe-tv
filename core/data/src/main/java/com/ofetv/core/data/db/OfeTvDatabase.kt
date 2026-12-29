@@ -97,6 +97,19 @@ data class RecordingEntity(
     val status: String = "RECORDING",
 )
 
+@Entity(tableName = "watch_history")
+data class WatchHistoryEntity(
+    @PrimaryKey val streamUrl: String,
+    val channelId: Long,
+    val channelName: String,
+    val groupTitle: String,
+    val mediaType: String = MediaType.LIVE.name,
+    val logoUrl: String? = null,
+    val lastPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val watchedAtEpochMs: Long = System.currentTimeMillis(),
+)
+
 data class PlaylistWithCount(
     val id: Long,
     val name: String,
@@ -249,9 +262,30 @@ interface RecordingDao {
     suspend fun deleteById(id: Long)
 }
 
+@Dao
+interface WatchHistoryDao {
+    @Query("SELECT * FROM watch_history ORDER BY watchedAtEpochMs DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 25): Flow<List<WatchHistoryEntity>>
+
+    @Query("SELECT * FROM watch_history WHERE streamUrl = :streamUrl LIMIT 1")
+    suspend fun getByStreamUrl(streamUrl: String): WatchHistoryEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: WatchHistoryEntity)
+
+    @Query("DELETE FROM watch_history")
+    suspend fun clearAll()
+}
+
 @Database(
-    entities = [PlaylistEntity::class, ChannelEntity::class, EpgProgramEntity::class, RecordingEntity::class],
-    version = 3,
+    entities = [
+        PlaylistEntity::class,
+        ChannelEntity::class,
+        EpgProgramEntity::class,
+        RecordingEntity::class,
+        WatchHistoryEntity::class,
+    ],
+    version = 4,
     exportSchema = false,
 )
 abstract class OfeTvDatabase : RoomDatabase() {
@@ -259,4 +293,5 @@ abstract class OfeTvDatabase : RoomDatabase() {
     abstract fun channelDao(): ChannelDao
     abstract fun epgDao(): EpgDao
     abstract fun recordingDao(): RecordingDao
+    abstract fun watchHistoryDao(): WatchHistoryDao
 }

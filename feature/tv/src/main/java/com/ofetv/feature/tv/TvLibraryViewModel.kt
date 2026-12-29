@@ -6,6 +6,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import com.ofetv.core.data.backup.BackupRestoreManager
 import com.ofetv.core.data.db.EpgDao
 import com.ofetv.core.data.db.RecordingEntity
+import com.ofetv.core.data.db.WatchHistoryEntity
+import com.ofetv.core.data.metadata.TmdbMetadataClient
+import com.ofetv.core.data.metadata.VodMetadata
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
@@ -53,6 +56,8 @@ data class TvLibraryUiState(
     val epgByChannel: Map<String, List<EpgProgram>> = emptyMap(),
     val epgProgramCount: Int = 0,
     val recordings: List<RecordingEntity> = emptyList(),
+    val recentHistory: List<WatchHistoryEntity> = emptyList(),
+    val selectedVodMetadata: VodMetadata? = null,
     val activeRecordingId: Long? = null,
     val activeChannel: Channel? = null,
     val playbackState: PlaybackUiState = PlaybackUiState(),
@@ -95,6 +100,7 @@ class TvLibraryViewModel @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val backupRestoreManager: BackupRestoreManager,
     private val updateChecker: AppUpdateChecker,
+    private val tmdbMetadataClient: TmdbMetadataClient,
     playerFactory: PlayerFactory,
     epgDao: EpgDao,
 ) : ViewModel() {
@@ -114,6 +120,7 @@ class TvLibraryViewModel @Inject constructor(
     private val isMultiviewOpen = MutableStateFlow(false)
     private val backupJsonPreview = MutableStateFlow<String?>(null)
     private val updateInfo = MutableStateFlow<UpdateInfo?>(null)
+    private val selectedVodMetadata = MutableStateFlow<VodMetadata?>(null)
 
     private val nowMs = System.currentTimeMillis()
     private val epgWindowFlow = playlistRepository.observeEpgWindow(
@@ -155,8 +162,14 @@ class TvLibraryViewModel @Inject constructor(
         AdvancedSnapshot(recordings, recId, mvState, mvOpen, prefs)
     }
 
-    private val miscFlow = combine(syncing, statusMessage, backupJsonPreview, updateInfo) { s, m, b, u ->
-        MiscSnapshot(s, m, b, u)
+    private val miscFlow = combine(
+        syncing,
+        statusMessage,
+        backupJsonPreview,
+        updateInfo,
+        combine(playlistRepository.observeRecentHistory(), selectedVodMetadata) { h, m -> h to m },
+    ) { s, msg, b, u, (history, vodMeta) ->
+        MiscSnapshot(s, msg, b, u, history, vodMeta)
     }
 
     val uiState: StateFlow<TvLibraryUiState> = combine(
@@ -178,6 +191,8 @@ class TvLibraryViewModel @Inject constructor(
             epgByChannel = epgSearch.epgByChannel,
             epgProgramCount = epgSearch.epgProgramCount,
             recordings = adv.recordings,
+            recentHistory = misc.recentHistory,
+            selectedVodMetadata = misc.vodMetadata,
             activeRecordingId = adv.activeRecordingId,
             activeChannel = active,
             playbackState = playback,
@@ -204,14 +219,69 @@ class TvLibraryViewModel @Inject constructor(
     }
 
     fun playChannel(channel: Channel) {
+        persistActiveWatchProgress()
         multiviewController.releaseAll()
         isMultiviewOpen.value = false
         activeChannel.value = channel
-        playerController.playStream(
-            streamUrl = channel.streamUrl,
-            userAgent = channel.userAgent,
-            referrer = channel.referrer,
+        viewModelScope.launch {
+            val resumeMs = if (channel.mediaType != MediaType.LIVE) {
+                playlistRepository.getResumePositionMs(channel.streamUrl)
+            } else {
+                0L
+            }
+            playerController.playStream(
+                streamUrl = channel.streamUrl,
+                userAgent = channel.userAgent,
+                referrer = channel.referrer,
+                startPositionMs = resumeMs,
+            )
+            playlistRepository.recordWatchProgress(channel, resumeMs, 0L)
+        }
+    }
+
+    fun playFromHistory(entry: WatchHistoryEntity) {
+        playChannel(
+            Channel(
+                id = entry.channelId,
+                playlistId = 0L,
+                name = entry.channelName,
+                groupTitle = entry.groupTitle,
+                streamUrl = entry.streamUrl,
+                mediaType = runCatching { MediaType.valueOf(entry.mediaType) }.getOrDefault(MediaType.LIVE),
+                logoUrl = entry.logoUrl,
+            ),
         )
+    }
+
+    fun loadVodMetadata(channel: Channel) {
+        val apiKey = uiState.value.appPreferences.tmdbApiKey
+        if (apiKey.isBlank()) return
+        viewModelScope.launch {
+            selectedVodMetadata.value = tmdbMetadataClient.lookupByTitle(channel.name, apiKey)
+        }
+    }
+
+    fun hideChannel(channel: Channel) {
+        viewModelScope.launch {
+            playlistRepository.setChannelHidden(channel.id, true)
+            statusMessage.value = "Hidden ${channel.name}."
+        }
+    }
+
+    fun cycleSleepTimer() {
+        val mins = playerController.cycleSleepTimer(viewModelScope) {
+            stopPlayback()
+        }
+        statusMessage.value = if (mins != null) "Sleep timer set for $mins min." else "Sleep timer off."
+    }
+
+    private fun persistActiveWatchProgress() {
+        val prev = activeChannel.value ?: return
+        val pos = playerController.currentPositionMs()
+        val dur = playerController.durationMs()
+        viewModelScope.launch {
+            playlistRepository.recordWatchProgress(prev, pos, dur)
+        }
     }
 
     fun playCatchup(channel: Channel, program: EpgProgram) {
@@ -241,6 +311,7 @@ class TvLibraryViewModel @Inject constructor(
     }
 
     fun stopPlayback() {
+        persistActiveWatchProgress()
         playerController.release()
         activeChannel.value = null
     }
@@ -546,5 +617,7 @@ class TvLibraryViewModel @Inject constructor(
         val statusMessage: String?,
         val backupJson: String?,
         val updateInfo: UpdateInfo?,
+        val recentHistory: List<WatchHistoryEntity>,
+        val vodMetadata: VodMetadata?,
     )
 }
