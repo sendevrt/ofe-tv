@@ -84,6 +84,19 @@ data class EpgProgramEntity(
     val endEpochMs: Long,
 )
 
+@Entity(tableName = "recordings")
+data class RecordingEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val channelName: String,
+    val programTitle: String,
+    val streamUrl: String,
+    val filePath: String,
+    val startedAtEpochMs: Long,
+    val endedAtEpochMs: Long = 0L,
+    val bytesWritten: Long = 0L,
+    val status: String = "RECORDING",
+)
+
 data class PlaylistWithCount(
     val id: Long,
     val name: String,
@@ -218,13 +231,32 @@ interface EpgDao {
     suspend fun clearAll()
 }
 
+@Dao
+interface RecordingDao {
+    @Query("SELECT * FROM recordings ORDER BY startedAtEpochMs DESC")
+    fun observeRecordings(): Flow<List<RecordingEntity>>
+
+    @Query("SELECT * FROM recordings WHERE id = :recordingId LIMIT 1")
+    suspend fun getById(recordingId: Long): RecordingEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(recording: RecordingEntity): Long
+
+    @Query("UPDATE recordings SET bytesWritten = :bytes, status = :status, endedAtEpochMs = :endedAt WHERE id = :id")
+    suspend fun updateProgress(id: Long, bytes: Long, status: String, endedAt: Long)
+
+    @Query("DELETE FROM recordings WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}
+
 @Database(
-    entities = [PlaylistEntity::class, ChannelEntity::class, EpgProgramEntity::class],
-    version = 2,
+    entities = [PlaylistEntity::class, ChannelEntity::class, EpgProgramEntity::class, RecordingEntity::class],
+    version = 3,
     exportSchema = false,
 )
 abstract class OfeTvDatabase : RoomDatabase() {
     abstract fun playlistDao(): PlaylistDao
     abstract fun channelDao(): ChannelDao
     abstract fun epgDao(): EpgDao
+    abstract fun recordingDao(): RecordingDao
 }

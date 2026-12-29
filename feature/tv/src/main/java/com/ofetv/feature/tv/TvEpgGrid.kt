@@ -25,6 +25,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
+import com.ofetv.core.player.CatchupUrlResolver
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -35,6 +36,7 @@ fun TvEpgGrid(
     channels: List<Channel>,
     epgByChannel: Map<String, List<EpgProgram>>,
     onSelectChannel: (Channel) -> Unit,
+    onPlayCatchup: (Channel, EpgProgram) -> Unit,
 ) {
     if (channels.isEmpty()) {
         Text(
@@ -97,27 +99,30 @@ fun TvEpgGrid(
                     ) {
                         items(programs.take(8), key = { "${it.epgChannelId}_${it.startEpochMs}" }) { program ->
                             val isNow = now in program.startEpochMs..program.endEpochMs
-                            Column(
-                                modifier = Modifier
-                                    .width(240.dp)
-                                    .background(
-                                        if (isNow) Color(0xFF0C4A6E) else Color(0xFF1E293B),
-                                        RoundedCornerShape(8.dp),
-                                    )
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            val isCatchup = CatchupUrlResolver.canPlayCatchup(channel, program, now)
+                            Button(
+                                onClick = {
+                                    if (isCatchup) {
+                                        onPlayCatchup(channel, program)
+                                    } else {
+                                        onSelectChannel(channel)
+                                    }
+                                },
+                                modifier = Modifier.width(240.dp),
                             ) {
-                                Text(
-                                    text = program.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontWeight = if (isNow) FontWeight.Bold else FontWeight.Medium,
-                                    color = Color(0xFFF8FAFC),
-                                )
-                                Text(
-                                    text = "${timeFormat.format(Date(program.startEpochMs))} - ${timeFormat.format(Date(program.endEpochMs))}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isNow) Color(0xFF38BDF8) else Color(0xFF94A3B8),
-                                )
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Text(
+                                        text = if (isCatchup) "↺ ${program.title}" else program.title,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontWeight = if (isNow) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = "${timeFormat.format(Date(program.startEpochMs))} - ${timeFormat.format(Date(program.endEpochMs))}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isNow) Color(0xFF38BDF8) else Color(0xFF94A3B8),
+                                    )
+                                }
                             }
                         }
                     }

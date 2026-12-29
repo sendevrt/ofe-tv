@@ -3,14 +3,22 @@ package com.ofetv.feature.tv
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.exoplayer.ExoPlayer
+import com.ofetv.core.data.backup.BackupRestoreManager
 import com.ofetv.core.data.db.EpgDao
+import com.ofetv.core.data.db.RecordingEntity
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.preferences.AppPreferences
+import com.ofetv.core.data.preferences.UserPreferencesRepository
 import com.ofetv.core.data.repository.PlaylistRepository
 import com.ofetv.core.epg.MediaSyncCoordinator
+import com.ofetv.core.player.CatchupUrlResolver
+import com.ofetv.core.player.DvrRecordingManager
+import com.ofetv.core.player.MultiviewController
+import com.ofetv.core.player.MultiviewUiState
 import com.ofetv.core.player.OfePlayerController
 import com.ofetv.core.player.PlaybackUiState
 import com.ofetv.core.player.PlayerFactory
@@ -38,16 +46,29 @@ data class TvLibraryUiState(
     val searchResults: List<Channel> = emptyList(),
     val epgByChannel: Map<String, List<EpgProgram>> = emptyMap(),
     val epgProgramCount: Int = 0,
+    val recordings: List<RecordingEntity> = emptyList(),
+    val activeRecordingId: Long? = null,
     val activeChannel: Channel? = null,
     val playbackState: PlaybackUiState = PlaybackUiState(),
+    val multiviewState: MultiviewUiState = MultiviewUiState(),
+    val isMultiviewOpen: Boolean = false,
+    val appPreferences: AppPreferences = AppPreferences(),
+    val backupJsonPreview: String? = null,
     val isSyncing: Boolean = false,
     val statusMessage: String? = null,
 ) {
+    val visibleLiveChannels: List<Channel>
+        get() = if (appPreferences.parentalControlEnabled && appPreferences.lockedGroups.isNotEmpty()) {
+            liveChannels.filter { it.groupTitle !in appPreferences.lockedGroups }
+        } else {
+            liveChannels
+        }
+
     val filteredLiveChannels: List<Channel>
         get() = when (selectedGroup) {
-            GROUP_ALL -> liveChannels
-            GROUP_FAVORITES -> liveChannels.filter { it.isFavorite }
-            else -> liveChannels.filter { it.groupTitle == selectedGroup }
+            GROUP_ALL -> visibleLiveChannels
+            GROUP_FAVORITES -> visibleLiveChannels.filter { it.isFavorite }
+            else -> visibleLiveChannels.filter { it.groupTitle == selectedGroup }
         }
 
     companion object {
@@ -61,11 +82,15 @@ data class TvLibraryUiState(
 class TvLibraryViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val syncCoordinator: MediaSyncCoordinator,
+    private val dvrRecordingManager: DvrRecordingManager,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val backupRestoreManager: BackupRestoreManager,
     playerFactory: PlayerFactory,
     epgDao: EpgDao,
 ) : ViewModel() {
 
     private val playerController = OfePlayerController(playerFactory)
+    private val multiviewController = MultiviewController(playerFactory)
 
     val exoPlayer: ExoPlayer?
         get() = playerController.exoPlayer
@@ -75,10 +100,13 @@ class TvLibraryViewModel @Inject constructor(
     private val selectedGroup = MutableStateFlow(TvLibraryUiState.GROUP_ALL)
     private val searchQuery = MutableStateFlow("")
     private val activeChannel = MutableStateFlow<Channel?>(null)
+    private val activeRecordingId = MutableStateFlow<Long?>(null)
+    private val isMultiviewOpen = MutableStateFlow(false)
+    private val backupJsonPreview = MutableStateFlow<String?>(null)
 
     private val nowMs = System.currentTimeMillis()
     private val epgWindowFlow = playlistRepository.observeEpgWindow(
-        fromEpochMs = nowMs - 2L * 60 * 60 * 1000,
+        fromEpochMs = nowMs - 24L * 60 * 60 * 1000,
         toEpochMs = nowMs + 12L * 60 * 60 * 1000,
     )
 
@@ -106,13 +134,23 @@ class TvLibraryViewModel @Inject constructor(
         EpgSearchSnapshot(epgMap, epgCount, group, query, results)
     }
 
+    private val advancedFlow = combine(
+        dvrRecordingManager.observeRecordings(),
+        activeRecordingId,
+        multiviewController.state,
+        isMultiviewOpen,
+        preferencesRepository.preferences,
+    ) { recordings, recId, mvState, mvOpen, prefs ->
+        AdvancedSnapshot(recordings, recId, mvState, mvOpen, prefs)
+    }
+
     val uiState: StateFlow<TvLibraryUiState> = combine(
         catalogFlow,
         epgAndSearchFlow,
-        activeChannel,
-        playerController.state,
-        combine(syncing, statusMessage) { s, m -> s to m },
-    ) { catalog, epgSearch, active, playback, (isSyncing, status) ->
+        advancedFlow,
+        combine(activeChannel, playerController.state) { ch, pb -> ch to pb },
+        combine(syncing, statusMessage, backupJsonPreview) { s, m, b -> Triple(s, m, b) },
+    ) { catalog, epgSearch, adv, (active, playback), (isSyncing, status, backupJson) ->
         TvLibraryUiState(
             playlists = catalog.playlists,
             liveChannels = catalog.live,
@@ -124,8 +162,14 @@ class TvLibraryViewModel @Inject constructor(
             searchResults = epgSearch.searchResults,
             epgByChannel = epgSearch.epgByChannel,
             epgProgramCount = epgSearch.epgProgramCount,
+            recordings = adv.recordings,
+            activeRecordingId = adv.activeRecordingId,
             activeChannel = active,
             playbackState = playback,
+            multiviewState = adv.multiviewState,
+            isMultiviewOpen = adv.isMultiviewOpen,
+            appPreferences = adv.preferences,
+            backupJsonPreview = backupJson,
             isSyncing = isSyncing,
             statusMessage = status,
         )
@@ -144,11 +188,39 @@ class TvLibraryViewModel @Inject constructor(
     }
 
     fun playChannel(channel: Channel) {
+        multiviewController.releaseAll()
+        isMultiviewOpen.value = false
         activeChannel.value = channel
         playerController.playStream(
             streamUrl = channel.streamUrl,
             userAgent = channel.userAgent,
             referrer = channel.referrer,
+        )
+    }
+
+    fun playCatchup(channel: Channel, program: EpgProgram) {
+        val catchupUrl = CatchupUrlResolver.resolve(channel, program)
+        if (catchupUrl == null) {
+            statusMessage.value = "Catch-up is not supported for ${channel.name}."
+            return
+        }
+        playChannel(
+            channel.copy(
+                name = "${channel.name} (Catch-up: ${program.title})",
+                streamUrl = catchupUrl,
+            ),
+        )
+    }
+
+    fun playRecording(recording: RecordingEntity) {
+        playChannel(
+            Channel(
+                id = -recording.id,
+                playlistId = 0L,
+                name = "${recording.channelName} — ${recording.programTitle}",
+                groupTitle = "Recordings",
+                streamUrl = "file://${recording.filePath}",
+            ),
         )
     }
 
@@ -161,8 +233,7 @@ class TvLibraryViewModel @Inject constructor(
         val list = uiState.value.filteredLiveChannels
         if (list.isEmpty()) return
         val currentIdx = list.indexOfFirst { it.id == activeChannel.value?.id }
-        val next = list[(currentIdx + 1) % list.size]
-        playChannel(next)
+        playChannel(list[(currentIdx + 1) % list.size])
     }
 
     fun zapPrevious() {
@@ -174,6 +245,12 @@ class TvLibraryViewModel @Inject constructor(
     }
 
     fun togglePlayPause() = playerController.togglePlayPause()
+
+    fun seekBackward() = playerController.seekRelativeMs(-15_000L)
+
+    fun seekForward() = playerController.seekRelativeMs(15_000L)
+
+    fun jumpToLiveEdge() = playerController.jumpToLiveEdge()
 
     fun cycleAspectRatio() {
         playerController.cycleAspectRatio()
@@ -190,6 +267,100 @@ class TvLibraryViewModel @Inject constructor(
             if (activeChannel.value?.id == channel.id) {
                 activeChannel.value = channel.copy(isFavorite = newFav)
             }
+        }
+    }
+
+    // Multiview
+    fun openMultiview(initialChannel: Channel? = null) {
+        playerController.release()
+        activeChannel.value = null
+        isMultiviewOpen.value = true
+        initialChannel?.let { multiviewController.addOrReplaceSlot(it) }
+    }
+
+    fun addChannelToMultiview(channel: Channel) {
+        multiviewController.addOrReplaceSlot(channel)
+    }
+
+    fun focusMultiviewAudio(slotIndex: Int) = multiviewController.focusAudioSlot(slotIndex)
+
+    fun removeMultiviewSlot(slotIndex: Int) = multiviewController.removeSlot(slotIndex)
+
+    fun closeMultiview() {
+        multiviewController.releaseAll()
+        isMultiviewOpen.value = false
+    }
+
+    // DVR Recordings
+    fun toggleRecordCurrentChannel() {
+        val currentRecId = activeRecordingId.value
+        if (currentRecId != null && dvrRecordingManager.isChannelRecording(currentRecId)) {
+            dvrRecordingManager.stopRecording(currentRecId)
+            activeRecordingId.value = null
+            statusMessage.value = "Recording saved."
+            return
+        }
+        val channel = activeChannel.value ?: return
+        viewModelScope.launch {
+            val id = dvrRecordingManager.startRecording(channel)
+            activeRecordingId.value = id
+            statusMessage.value = "Recording started for ${channel.name}."
+        }
+    }
+
+    fun stopRecording(recordingId: Long) {
+        dvrRecordingManager.stopRecording(recordingId)
+        if (activeRecordingId.value == recordingId) activeRecordingId.value = null
+    }
+
+    fun deleteRecording(recordingId: Long) {
+        viewModelScope.launch {
+            dvrRecordingManager.deleteRecording(recordingId)
+        }
+    }
+
+    // Parental Controls & Backup/Restore
+    fun setParentalPin(pin: String) {
+        if (pin.length < 4) {
+            statusMessage.value = "PIN must be at least 4 digits."
+            return
+        }
+        viewModelScope.launch {
+            preferencesRepository.setParentalPin(pin)
+            statusMessage.value = "Parental PIN saved and enabled."
+        }
+    }
+
+    fun toggleParentalControl(enabled: Boolean) {
+        viewModelScope.launch {
+            preferencesRepository.setParentalControlEnabled(enabled)
+        }
+    }
+
+    fun toggleGroupLocked(group: String) {
+        viewModelScope.launch {
+            preferencesRepository.toggleGroupLocked(group)
+        }
+    }
+
+    fun exportBackup() {
+        viewModelScope.launch {
+            runCatching { backupRestoreManager.exportJson() }
+                .onSuccess { json ->
+                    backupJsonPreview.value = json
+                    statusMessage.value = "Backup JSON generated (${json.length} chars)."
+                }
+                .onFailure { statusMessage.value = "Backup failed: ${it.message}" }
+        }
+    }
+
+    fun restoreBackup(rawJson: String) {
+        viewModelScope.launch {
+            runCatching { backupRestoreManager.restoreJson(rawJson) }
+                .onSuccess { count ->
+                    statusMessage.value = "Restored $count playlist(s) from backup."
+                }
+                .onFailure { statusMessage.value = "Restore failed: ${it.message}" }
         }
     }
 
@@ -262,6 +433,7 @@ class TvLibraryViewModel @Inject constructor(
     override fun onCleared() {
         super.onCleared()
         playerController.release()
+        multiviewController.releaseAll()
     }
 
     private data class CatalogSnapshot(
@@ -278,5 +450,13 @@ class TvLibraryViewModel @Inject constructor(
         val selectedGroup: String,
         val searchQuery: String,
         val searchResults: List<Channel>,
+    )
+
+    private data class AdvancedSnapshot(
+        val recordings: List<RecordingEntity>,
+        val activeRecordingId: Long?,
+        val multiviewState: MultiviewUiState,
+        val isMultiviewOpen: Boolean,
+        val preferences: AppPreferences,
     )
 }

@@ -23,9 +23,12 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
@@ -68,9 +71,13 @@ fun MobilePlayerScreen(
     exoPlayer: ExoPlayer?,
     playbackState: PlaybackUiState,
     epgPrograms: List<EpgProgram>,
+    isRecording: Boolean,
     onZapPrevious: () -> Unit,
     onZapNext: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onSeekBackward: () -> Unit,
+    onSeekForward: () -> Unit,
+    onToggleRecord: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSelectAudio: (TrackOption) -> Unit,
@@ -169,14 +176,27 @@ fun MobilePlayerScreen(
                 IconButton(onClick = onZapPrevious) {
                     Icon(Icons.Default.SkipPrevious, contentDescription = "Previous")
                 }
+                IconButton(onClick = onSeekBackward) {
+                    Icon(Icons.Default.Replay10, contentDescription = "Rewind")
+                }
                 IconButton(onClick = onTogglePlayPause) {
                     Icon(
                         if (playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                         contentDescription = "Play/Pause",
                     )
                 }
+                IconButton(onClick = onSeekForward) {
+                    Icon(Icons.Default.Forward10, contentDescription = "Forward")
+                }
                 IconButton(onClick = onZapNext) {
                     Icon(Icons.Default.SkipNext, contentDescription = "Next")
+                }
+                IconButton(onClick = onToggleRecord) {
+                    Icon(
+                        Icons.Default.FiberManualRecord,
+                        contentDescription = "Record",
+                        tint = if (isRecording) Color(0xFFEF4444) else Color.White,
+                    )
                 }
                 IconButton(onClick = onCycleAspectRatio) {
                     Icon(Icons.Default.AspectRatio, contentDescription = "Aspect Ratio")

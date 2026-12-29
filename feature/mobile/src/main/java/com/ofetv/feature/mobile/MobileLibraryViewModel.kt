@@ -3,14 +3,19 @@ package com.ofetv.feature.mobile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.exoplayer.ExoPlayer
+import com.ofetv.core.data.backup.BackupRestoreManager
 import com.ofetv.core.data.db.EpgDao
+import com.ofetv.core.data.db.RecordingEntity
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.preferences.AppPreferences
+import com.ofetv.core.data.preferences.UserPreferencesRepository
 import com.ofetv.core.data.repository.PlaylistRepository
 import com.ofetv.core.epg.MediaSyncCoordinator
+import com.ofetv.core.player.DvrRecordingManager
 import com.ofetv.core.player.OfePlayerController
 import com.ofetv.core.player.PlaybackUiState
 import com.ofetv.core.player.PlayerFactory
@@ -38,17 +43,27 @@ data class MobileLibraryUiState(
     val searchResults: List<Channel> = emptyList(),
     val epgByChannel: Map<String, List<EpgProgram>> = emptyMap(),
     val epgProgramCount: Int = 0,
+    val recordings: List<RecordingEntity> = emptyList(),
+    val activeRecordingId: Long? = null,
+    val appPreferences: AppPreferences = AppPreferences(),
     val activeChannel: Channel? = null,
     val playbackState: PlaybackUiState = PlaybackUiState(),
     val isSyncing: Boolean = false,
     val statusMessage: String? = null,
 ) {
+    val visibleLiveChannels: List<Channel>
+        get() = if (appPreferences.parentalControlEnabled && appPreferences.lockedGroups.isNotEmpty()) {
+            liveChannels.filter { it.groupTitle !in appPreferences.lockedGroups }
+        } else {
+            liveChannels
+        }
+
     val filteredLiveChannels: List<Channel>
         get() = when {
             searchQuery.isNotBlank() -> searchResults.filter { it.mediaType == MediaType.LIVE }
-            selectedGroup == GROUP_ALL -> liveChannels
-            selectedGroup == GROUP_FAVORITES -> liveChannels.filter { it.isFavorite }
-            else -> liveChannels.filter { it.groupTitle == selectedGroup }
+            selectedGroup == GROUP_ALL -> visibleLiveChannels
+            selectedGroup == GROUP_FAVORITES -> visibleLiveChannels.filter { it.isFavorite }
+            else -> visibleLiveChannels.filter { it.groupTitle == selectedGroup }
         }
 
     companion object {
@@ -62,6 +77,9 @@ data class MobileLibraryUiState(
 class MobileLibraryViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val syncCoordinator: MediaSyncCoordinator,
+    private val dvrRecordingManager: DvrRecordingManager,
+    private val preferencesRepository: UserPreferencesRepository,
+    private val backupRestoreManager: BackupRestoreManager,
     playerFactory: PlayerFactory,
     epgDao: EpgDao,
 ) : ViewModel() {
@@ -76,6 +94,7 @@ class MobileLibraryViewModel @Inject constructor(
     private val selectedGroup = MutableStateFlow(MobileLibraryUiState.GROUP_ALL)
     private val searchQuery = MutableStateFlow("")
     private val activeChannel = MutableStateFlow<Channel?>(null)
+    private val activeRecordingId = MutableStateFlow<Long?>(null)
 
     private val nowMs = System.currentTimeMillis()
     private val epgWindowFlow = playlistRepository.observeEpgWindow(
@@ -107,13 +126,19 @@ class MobileLibraryViewModel @Inject constructor(
         EpgSearchSnapshot(epgMap, epgCount, group, query, results)
     }
 
+    private val dvrAndPrefsFlow = combine(
+        dvrRecordingManager.observeRecordings(),
+        activeRecordingId,
+        preferencesRepository.preferences,
+    ) { recs, recId, prefs -> Triple(recs, recId, prefs) }
+
     val uiState: StateFlow<MobileLibraryUiState> = combine(
         catalogFlow,
         epgAndSearchFlow,
-        activeChannel,
-        playerController.state,
+        dvrAndPrefsFlow,
+        combine(activeChannel, playerController.state) { ch, pb -> ch to pb },
         combine(syncing, statusMessage) { s, m -> s to m },
-    ) { catalog, epgSearch, active, playback, (isSyncing, status) ->
+    ) { catalog, epgSearch, (recs, recId, prefs), (active, playback), (isSyncing, status) ->
         MobileLibraryUiState(
             playlists = catalog.playlists,
             liveChannels = catalog.live,
@@ -125,6 +150,9 @@ class MobileLibraryViewModel @Inject constructor(
             searchResults = epgSearch.searchResults,
             epgByChannel = epgSearch.epgByChannel,
             epgProgramCount = epgSearch.epgProgramCount,
+            recordings = recs,
+            activeRecordingId = recId,
+            appPreferences = prefs,
             activeChannel = active,
             playbackState = playback,
             isSyncing = isSyncing,
@@ -174,6 +202,45 @@ class MobileLibraryViewModel @Inject constructor(
     }
 
     fun togglePlayPause() = playerController.togglePlayPause()
+
+    fun seekBackward() = playerController.seekRelativeMs(-15_000L)
+
+    fun seekForward() = playerController.seekRelativeMs(15_000L)
+
+    fun toggleRecordCurrentChannel() {
+        val currentRecId = activeRecordingId.value
+        if (currentRecId != null && dvrRecordingManager.isChannelRecording(currentRecId)) {
+            dvrRecordingManager.stopRecording(currentRecId)
+            activeRecordingId.value = null
+            statusMessage.value = "Recording saved."
+            return
+        }
+        val channel = activeChannel.value ?: return
+        viewModelScope.launch {
+            activeRecordingId.value = dvrRecordingManager.startRecording(channel)
+            statusMessage.value = "Recording started for ${channel.name}."
+        }
+    }
+
+    fun setParentalPin(pin: String) {
+        if (pin.length < 4) return
+        viewModelScope.launch {
+            preferencesRepository.setParentalPin(pin)
+            statusMessage.value = "Parental PIN saved."
+        }
+    }
+
+    fun toggleParentalControl(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setParentalControlEnabled(enabled) }
+    }
+
+    fun exportBackup() {
+        viewModelScope.launch {
+            runCatching { backupRestoreManager.exportJson() }
+                .onSuccess { statusMessage.value = "Exported backup (${it.length} chars)." }
+                .onFailure { statusMessage.value = "Export failed: ${it.message}" }
+        }
+    }
 
     fun cycleAspectRatio() {
         playerController.cycleAspectRatio()

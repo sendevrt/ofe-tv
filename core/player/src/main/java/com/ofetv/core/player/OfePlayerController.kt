@@ -185,6 +185,18 @@ class OfePlayerController(
         if (player.isPlaying) player.pause() else player.play()
     }
 
+    fun seekRelativeMs(deltaMs: Long) {
+        val player = _exoPlayer ?: return
+        val target = (player.currentPosition + deltaMs).coerceAtLeast(0L)
+        player.seekTo(target)
+    }
+
+    fun jumpToLiveEdge() {
+        val player = _exoPlayer ?: return
+        player.seekToDefaultPosition()
+        player.playWhenReady = true
+    }
+
     fun cycleAspectRatio(): AspectRatioMode {
         val modes = AspectRatioMode.entries
         val next = modes[(_state.value.aspectRatioMode.ordinal + 1) % modes.size]

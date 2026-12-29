@@ -9,6 +9,7 @@ import com.ofetv.core.data.db.ChannelDao
 import com.ofetv.core.data.db.EpgDao
 import com.ofetv.core.data.db.OfeTvDatabase
 import com.ofetv.core.data.db.PlaylistDao
+import com.ofetv.core.data.db.RecordingDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -48,6 +49,9 @@ object DataModule {
 
     @Provides
     fun provideEpgDao(db: OfeTvDatabase): EpgDao = db.epgDao()
+
+    @Provides
+    fun provideRecordingDao(db: OfeTvDatabase): RecordingDao = db.recordingDao()
 
     @Provides
     @Singleton

@@ -20,8 +20,12 @@ import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
@@ -65,9 +69,15 @@ fun TvPlayerOverlay(
     exoPlayer: ExoPlayer?,
     playbackState: PlaybackUiState,
     epgPrograms: List<EpgProgram>,
+    isRecording: Boolean,
     onZapPrevious: () -> Unit,
     onZapNext: () -> Unit,
     onTogglePlayPause: () -> Unit,
+    onSeekBackward: () -> Unit,
+    onSeekForward: () -> Unit,
+    onJumpToLive: () -> Unit,
+    onToggleRecord: () -> Unit,
+    onOpenMultiview: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSelectAudio: (TrackOption) -> Unit,
@@ -247,9 +257,12 @@ fun TvPlayerOverlay(
                     }
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = onZapPrevious) {
                         Icon(Icons.Default.SkipPrevious, contentDescription = "Previous")
+                    }
+                    Button(onClick = onSeekBackward) {
+                        Icon(Icons.Default.Replay10, contentDescription = "Rewind")
                     }
                     Button(onClick = onTogglePlayPause) {
                         Icon(
@@ -257,23 +270,37 @@ fun TvPlayerOverlay(
                             contentDescription = "Play/Pause",
                         )
                     }
+                    Button(onClick = onSeekForward) {
+                        Icon(Icons.Default.Forward10, contentDescription = "Forward")
+                    }
+                    Button(onClick = onJumpToLive) {
+                        Text("LIVE")
+                    }
                     Button(onClick = onZapNext) {
                         Icon(Icons.Default.SkipNext, contentDescription = "Next")
                     }
+                    Button(onClick = onToggleRecord) {
+                        Icon(
+                            Icons.Default.FiberManualRecord,
+                            contentDescription = "Record",
+                            tint = if (isRecording) Color(0xFFEF4444) else Color.White,
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(if (isRecording) "REC" else "Rec")
+                    }
+                    Button(onClick = onOpenMultiview) {
+                        Icon(Icons.Default.GridView, contentDescription = "Multiview")
+                    }
                     Button(onClick = onCycleAspectRatio) {
                         Icon(Icons.Default.AspectRatio, contentDescription = "Aspect Ratio")
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(playbackState.aspectRatioMode.label)
                     }
                     Button(onClick = { showTrackPanel = if (showTrackPanel == "audio") null else "audio" }) {
                         Icon(Icons.Default.Audiotrack, contentDescription = "Audio")
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Audio (${playbackState.audioTracks.size})")
                     }
                     Button(onClick = { showTrackPanel = if (showTrackPanel == "sub") null else "sub" }) {
                         Icon(Icons.Default.Subtitles, contentDescription = "Subtitles")
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Subs (${playbackState.subtitleTracks.size})")
                     }
                     Button(onClick = onToggleFavorite) {
                         Icon(

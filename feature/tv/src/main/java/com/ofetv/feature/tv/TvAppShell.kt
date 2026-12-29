@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
@@ -57,12 +58,15 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
 import coil.compose.AsyncImage
+import com.ofetv.core.data.db.RecordingEntity
 import com.ofetv.core.data.model.Channel
+import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.PlaylistType
 
 private enum class TvSection(val label: String, val icon: ImageVector) {
     LIVE_TV("Live TV", Icons.Default.LiveTv),
     EPG("TV Guide", Icons.Default.CalendarMonth),
+    MULTIVIEW("Multiview", Icons.Default.GridView),
     MOVIES("Movies", Icons.Default.Movie),
     SERIES("Series", Icons.Default.Tv),
     SEARCH("Search", Icons.Default.Search),
@@ -94,6 +98,17 @@ fun TvAppShell(
             val active = libraryState.activeChannel
             when {
                 !disclaimerAccepted -> TvLegalDisclaimerScreen(onAccept = onAcceptDisclaimer)
+                libraryState.isMultiviewOpen -> {
+                    TvMultiviewScreen(
+                        multiviewState = libraryState.multiviewState,
+                        availableChannels = libraryState.visibleLiveChannels,
+                        onAddChannel = libraryViewModel::addChannelToMultiview,
+                        onFocusAudio = libraryViewModel::focusMultiviewAudio,
+                        onExpandFullscreen = libraryViewModel::playChannel,
+                        onRemoveSlot = libraryViewModel::removeMultiviewSlot,
+                        onCloseMultiview = libraryViewModel::closeMultiview,
+                    )
+                }
                 active != null -> {
                     val programs = active.epgChannelId?.let { libraryState.epgByChannel[it] }.orEmpty()
                     TvPlayerOverlay(
@@ -101,9 +116,15 @@ fun TvAppShell(
                         exoPlayer = libraryViewModel.exoPlayer,
                         playbackState = libraryState.playbackState,
                         epgPrograms = programs,
+                        isRecording = libraryState.activeRecordingId != null,
                         onZapPrevious = libraryViewModel::zapPrevious,
                         onZapNext = libraryViewModel::zapNext,
                         onTogglePlayPause = libraryViewModel::togglePlayPause,
+                        onSeekBackward = libraryViewModel::seekBackward,
+                        onSeekForward = libraryViewModel::seekForward,
+                        onJumpToLive = libraryViewModel::jumpToLiveEdge,
+                        onToggleRecord = libraryViewModel::toggleRecordCurrentChannel,
+                        onOpenMultiview = { libraryViewModel.openMultiview(active) },
                         onCycleAspectRatio = libraryViewModel::cycleAspectRatio,
                         onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
                         onSelectAudio = libraryViewModel::selectAudioTrack,
@@ -116,6 +137,16 @@ fun TvAppShell(
                     onSelectGroup = libraryViewModel::selectGroup,
                     onSearchQueryChange = libraryViewModel::updateSearchQuery,
                     onPlayChannel = libraryViewModel::playChannel,
+                    onPlayCatchup = libraryViewModel::playCatchup,
+                    onOpenMultiview = { libraryViewModel.openMultiview() },
+                    onPlayRecording = libraryViewModel::playRecording,
+                    onStopRecording = libraryViewModel::stopRecording,
+                    onDeleteRecording = libraryViewModel::deleteRecording,
+                    onSetParentalPin = libraryViewModel::setParentalPin,
+                    onToggleParental = libraryViewModel::toggleParentalControl,
+                    onToggleGroupLocked = libraryViewModel::toggleGroupLocked,
+                    onExportBackup = libraryViewModel::exportBackup,
+                    onRestoreBackup = libraryViewModel::restoreBackup,
                     onAddPlaylist = libraryViewModel::addAndSyncPlaylist,
                     onSyncPlaylist = libraryViewModel::syncPlaylist,
                     onTogglePlaylist = libraryViewModel::togglePlaylist,
@@ -198,6 +229,16 @@ private fun TvMainContent(
     onSelectGroup: (String) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onPlayChannel: (Channel) -> Unit,
+    onPlayCatchup: (Channel, EpgProgram) -> Unit,
+    onOpenMultiview: () -> Unit,
+    onPlayRecording: (RecordingEntity) -> Unit,
+    onStopRecording: (Long) -> Unit,
+    onDeleteRecording: (Long) -> Unit,
+    onSetParentalPin: (String) -> Unit,
+    onToggleParental: (Boolean) -> Unit,
+    onToggleGroupLocked: (String) -> Unit,
+    onExportBackup: () -> Unit,
+    onRestoreBackup: (String) -> Unit,
     onAddPlaylist: (String, PlaylistType, String, String?, String?, String?, String?) -> Unit,
     onSyncPlaylist: (Long) -> Unit,
     onTogglePlaylist: (Long, Boolean) -> Unit,
@@ -269,7 +310,20 @@ private fun TvMainContent(
                         channels = state.filteredLiveChannels,
                         epgByChannel = state.epgByChannel,
                         onSelectChannel = onPlayChannel,
+                        onPlayCatchup = onPlayCatchup,
                     )
+                }
+                TvSection.MULTIVIEW -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = "Watch up to 4 live channels simultaneously with independent audio focus.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color(0xFF94A3B8),
+                        )
+                        Button(onClick = onOpenMultiview) {
+                            Text("Launch Multiview Grid")
+                        }
+                    }
                 }
                 TvSection.MOVIES -> {
                     TvVodListPane(
@@ -313,19 +367,58 @@ private fun TvMainContent(
                     )
                 }
                 TvSection.RECORDINGS -> {
-                    Text(
-                        text = "Scheduled and completed local/network DVR recordings will be enabled in Phase 4.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFF94A3B8),
-                    )
+                    if (state.recordings.isEmpty()) {
+                        Text(
+                            text = "No DVR recordings yet. Press Rec while watching any live channel to start recording.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color(0xFF94A3B8),
+                        )
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(state.recordings, key = { it.id }) { rec ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(Color(0xFF0F172A), RoundedCornerShape(8.dp))
+                                        .padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${rec.channelName} — ${rec.programTitle}",
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFF8FAFC),
+                                        )
+                                        Text(
+                                            text = "${rec.status} • ${rec.bytesWritten / (1024 * 1024)} MB",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF94A3B8),
+                                        )
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        if (rec.status == "RECORDING") {
+                                            Button(onClick = { onStopRecording(rec.id) }) { Text("Stop") }
+                                        } else {
+                                            Button(onClick = { onPlayRecording(rec) }) { Text("Play") }
+                                        }
+                                        Button(onClick = { onDeleteRecording(rec.id) }) {
+                                            Icon(Icons.Default.Delete, contentDescription = "Delete")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
                 TvSection.SETTINGS -> {
-                    Text(
-                        text = "OFE TV v0.2.0 • Licensed under GNU GPL v3.0.\n" +
-                            "Media player only — no content or playlists are included.\n" +
-                            "Cached EPG programs: ${state.epgProgramCount}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFF94A3B8),
+                    TvSettingsPane(
+                        state = state,
+                        onSetParentalPin = onSetParentalPin,
+                        onToggleParental = onToggleParental,
+                        onToggleGroupLocked = onToggleGroupLocked,
+                        onExportBackup = onExportBackup,
+                        onRestoreBackup = onRestoreBackup,
                     )
                 }
             }
@@ -600,6 +693,100 @@ private fun TvPlaylistsPane(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun TvSettingsPane(
+    state: TvLibraryUiState,
+    onSetParentalPin: (String) -> Unit,
+    onToggleParental: (Boolean) -> Unit,
+    onToggleGroupLocked: (String) -> Unit,
+    onExportBackup: () -> Unit,
+    onRestoreBackup: (String) -> Unit,
+) {
+    var pinInput by remember { mutableStateOf("") }
+    var restoreInput by remember { mutableStateOf("") }
+
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            state.statusMessage?.let { msg ->
+                Text(text = msg, color = Color(0xFF38BDF8), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        item {
+            Text(
+                text = "Parental Controls",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFF8FAFC),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = pinInput,
+                    onValueChange = { pinInput = it },
+                    label = { Text("Set 4+ Digit PIN") },
+                    singleLine = true,
+                    modifier = Modifier.width(220.dp),
+                )
+                Button(onClick = { onSetParentalPin(pinInput); pinInput = "" }) {
+                    Text("Save PIN")
+                }
+                Button(onClick = { onToggleParental(!state.appPreferences.parentalControlEnabled) }) {
+                    Text(if (state.appPreferences.parentalControlEnabled) "Disable Lock" else "Enable Lock")
+                }
+            }
+        }
+        if (state.groups.isNotEmpty()) {
+            item {
+                Text("Lock Categories:", color = Color(0xFF94A3B8))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(state.groups, key = { it }) { group ->
+                        val locked = group in state.appPreferences.lockedGroups
+                        Button(onClick = { onToggleGroupLocked(group) }) {
+                            Text(if (locked) "🔒 $group" else group)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Text(
+                text = "Backup & Restore",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFF8FAFC),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onExportBackup) { Text("Export JSON Backup") }
+                Button(onClick = { if (restoreInput.isNotBlank()) onRestoreBackup(restoreInput) }) {
+                    Text("Restore From JSON")
+                }
+            }
+            OutlinedTextField(
+                value = restoreInput,
+                onValueChange = { restoreInput = it },
+                label = { Text("Paste Backup JSON to Restore") },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            state.backupJsonPreview?.let { preview ->
+                Text(
+                    text = preview.take(400),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF94A3B8),
+                )
+            }
+        }
+        item {
+            Text(
+                text = "OFE TV v0.3.0 • Licensed under GNU GPL v3.0.\n" +
+                    "Media player only — no content or playlists are included.\n" +
+                    "Cached EPG programs: ${state.epgProgramCount}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF94A3B8),
+            )
         }
     }
 }
