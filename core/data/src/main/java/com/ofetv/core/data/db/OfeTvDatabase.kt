@@ -151,6 +151,15 @@ interface ChannelDao {
     @Query("SELECT * FROM channels WHERE isFavorite = 1 AND isHidden = 0 ORDER BY name ASC")
     fun observeFavorites(): Flow<List<ChannelEntity>>
 
+    @Query(
+        "SELECT c.* FROM channels c " +
+            "INNER JOIN playlists p ON p.id = c.playlistId " +
+            "WHERE p.isEnabled = 1 AND c.isHidden = 0 " +
+            "AND (c.name LIKE '%' || :query || '%' OR c.groupTitle LIKE '%' || :query || '%') " +
+            "ORDER BY c.name ASC LIMIT 100",
+    )
+    fun searchVisible(query: String): Flow<List<ChannelEntity>>
+
     @Query("SELECT streamUrl FROM channels WHERE playlistId = :playlistId AND isFavorite = 1")
     suspend fun getFavoriteUrlsForPlaylist(playlistId: Long): List<String>
 
@@ -182,6 +191,16 @@ interface EpgDao {
     )
     fun observeProgramsForChannel(
         epgChannelId: String,
+        fromEpochMs: Long,
+        toEpochMs: Long,
+    ): Flow<List<EpgProgramEntity>>
+
+    @Query(
+        "SELECT * FROM epg_programs " +
+            "WHERE endEpochMs >= :fromEpochMs AND startEpochMs <= :toEpochMs " +
+            "ORDER BY epgChannelId ASC, startEpochMs ASC LIMIT 2000",
+    )
+    fun observeProgramsInWindow(
         fromEpochMs: Long,
         toEpochMs: Long,
     ): Flow<List<EpgProgramEntity>>

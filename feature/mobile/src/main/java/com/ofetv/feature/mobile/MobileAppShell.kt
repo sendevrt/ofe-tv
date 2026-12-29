@@ -1,5 +1,6 @@
 package com.ofetv.feature.mobile
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,16 +9,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -43,13 +50,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.PlaylistType
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private enum class MobileTab(val label: String, val icon: ImageVector) {
     LIVE_TV("Live", Icons.Default.LiveTv),
@@ -81,11 +95,31 @@ fun MobileAppShell(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background,
         ) {
-            if (!disclaimerAccepted) {
-                MobileLegalDisclaimerScreen(onAccept = onAcceptDisclaimer)
-            } else {
-                MobileMainContent(
+            val active = libraryState.activeChannel
+            when {
+                !disclaimerAccepted -> MobileLegalDisclaimerScreen(onAccept = onAcceptDisclaimer)
+                active != null -> {
+                    val programs = active.epgChannelId?.let { libraryState.epgByChannel[it] }.orEmpty()
+                    MobilePlayerScreen(
+                        channel = active,
+                        exoPlayer = libraryViewModel.exoPlayer,
+                        playbackState = libraryState.playbackState,
+                        epgPrograms = programs,
+                        onZapPrevious = libraryViewModel::zapPrevious,
+                        onZapNext = libraryViewModel::zapNext,
+                        onTogglePlayPause = libraryViewModel::togglePlayPause,
+                        onCycleAspectRatio = libraryViewModel::cycleAspectRatio,
+                        onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
+                        onSelectAudio = libraryViewModel::selectAudioTrack,
+                        onSelectSubtitle = libraryViewModel::selectSubtitleTrack,
+                        onClose = libraryViewModel::stopPlayback,
+                    )
+                }
+                else -> MobileMainContent(
                     state = libraryState,
+                    onSelectGroup = libraryViewModel::selectGroup,
+                    onSearchQueryChange = libraryViewModel::updateSearchQuery,
+                    onPlayChannel = libraryViewModel::playChannel,
                     onAddPlaylist = libraryViewModel::addAndSyncPlaylist,
                     onSyncPlaylist = libraryViewModel::syncPlaylist,
                     onTogglePlaylist = libraryViewModel::togglePlaylist,
@@ -150,12 +184,16 @@ private fun MobileLegalDisclaimerScreen(onAccept: () -> Unit) {
 @Composable
 private fun MobileMainContent(
     state: MobileLibraryUiState,
+    onSelectGroup: (String) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onPlayChannel: (Channel) -> Unit,
     onAddPlaylist: (String, PlaylistType, String, String?, String?, String?, String?) -> Unit,
     onSyncPlaylist: (Long) -> Unit,
     onTogglePlaylist: (Long, Boolean) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(MobileTab.LIVE_TV) }
+    val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
 
     Scaffold(
         topBar = {
@@ -186,7 +224,7 @@ private fun MobileMainContent(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             when (selectedTab) {
                 MobileTab.PLAYLISTS -> {
@@ -206,24 +244,151 @@ private fun MobileMainContent(
                             color = Color(0xFF94A3B8),
                         )
                     } else {
-                        Text(
-                            text = "${state.liveChannels.size} channels • ${state.epgProgramCount} EPG programs",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
+                        OutlinedTextField(
+                            value = state.searchQuery,
+                            onValueChange = onSearchQueryChange,
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                            placeholder = { Text("Search channels...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
                         )
+
+                        val groups = listOf(MobileLibraryUiState.GROUP_ALL, MobileLibraryUiState.GROUP_FAVORITES) + state.groups
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(groups, key = { it }) { group ->
+                                FilterChip(
+                                    selected = state.selectedGroup == group,
+                                    onClick = { onSelectGroup(group) },
+                                    label = { Text(group) },
+                                )
+                            }
+                        }
+
+                        val now = System.currentTimeMillis()
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.liveChannels.take(100), key = { it.id }) { channel ->
+                            items(state.filteredLiveChannels.take(150), key = { it.id }) { channel ->
+                                val nowProgram = channel.epgChannelId
+                                    ?.let { state.epgByChannel[it] }
+                                    ?.firstOrNull { now in it.startEpochMs..it.endEpochMs }
+
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onPlayChannel(channel) },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (!channel.logoUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = channel.logoUrl,
+                                                contentDescription = channel.name,
+                                                modifier = Modifier
+                                                    .size(40.dp)
+                                                    .clip(RoundedCornerShape(6.dp)),
+                                            )
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = "${channel.channelNumber}. ${channel.name}",
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            Text(
+                                                text = nowProgram?.title ?: channel.groupTitle,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFF94A3B8),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        if (channel.isFavorite) {
+                                            Icon(
+                                                imageVector = Icons.Default.Favorite,
+                                                contentDescription = "Favorite",
+                                                tint = MaterialTheme.colorScheme.primary,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                MobileTab.EPG -> {
+                    val now = System.currentTimeMillis()
+                    if (state.liveChannels.isEmpty()) {
+                        Text(
+                            text = "Add a playlist with an XMLTV guide to view schedules.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color(0xFF94A3B8),
+                        )
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(state.liveChannels.take(100), key = { it.id }) { channel ->
+                                val programs = channel.epgChannelId?.let { state.epgByChannel[it] }.orEmpty()
+                                val current = programs.firstOrNull { now in it.startEpochMs..it.endEpochMs }
+                                val next = programs.firstOrNull { it.startEpochMs >= (current?.endEpochMs ?: now) }
+
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onPlayChannel(channel) },
+                                ) {
+                                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(text = channel.name, fontWeight = FontWeight.Bold)
+                                        if (current != null) {
+                                            Text(
+                                                text = "Now: ${current.title} (${timeFormat.format(Date(current.startEpochMs))})",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                        } else {
+                                            Text(
+                                                text = "No current EPG entry",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFF64748B),
+                                            )
+                                        }
+                                        next?.let {
+                                            Text(
+                                                text = "Next: ${it.title} (${timeFormat.format(Date(it.startEpochMs))})",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = Color(0xFF94A3B8),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                MobileTab.VOD -> {
+                    val vodItems = state.movies + state.series
+                    if (vodItems.isEmpty()) {
+                        Text(
+                            text = "No movies or series loaded from your playlists yet.",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color(0xFF94A3B8),
+                        )
+                    } else {
+                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(vodItems.take(150), key = { it.id }) { item ->
+                                Card(
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onPlayChannel(item) },
                                 ) {
                                     Column(modifier = Modifier.padding(12.dp)) {
+                                        Text(text = item.name, fontWeight = FontWeight.SemiBold)
                                         Text(
-                                            text = "${channel.channelNumber}. ${channel.name}",
-                                            fontWeight = FontWeight.SemiBold,
-                                        )
-                                        Text(
-                                            text = channel.groupTitle,
+                                            text = "${item.mediaType.name} • ${item.groupTitle}",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Color(0xFF94A3B8),
                                         )
@@ -233,24 +398,11 @@ private fun MobileMainContent(
                         }
                     }
                 }
-                MobileTab.EPG -> {
-                    Text(
-                        text = "${state.epgProgramCount} EPG programs stored locally. Interactive guide lands in Phase 3.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFF94A3B8),
-                    )
-                }
-                MobileTab.VOD -> {
-                    Text(
-                        text = "Movies and series from connected playlists will appear here.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFF94A3B8),
-                    )
-                }
                 MobileTab.SETTINGS -> {
                     Text(
-                        text = "OFE TV v0.1.0 • GNU GPL v3.0.\n" +
-                            "Media player only — no content or playlists are included.",
+                        text = "OFE TV v0.2.0 • GNU GPL v3.0.\n" +
+                            "Media player only — no content or playlists are included.\n" +
+                            "Cached EPG programs: ${state.epgProgramCount}",
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color(0xFF94A3B8),
                     )

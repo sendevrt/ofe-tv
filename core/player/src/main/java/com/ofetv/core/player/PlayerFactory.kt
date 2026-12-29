@@ -6,6 +6,8 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -23,23 +25,51 @@ class PlayerFactory @Inject constructor(
     private val okHttpClient: OkHttpClient,
 ) {
     @OptIn(UnstableApi::class)
-    fun createPlayer(userAgent: String = DEFAULT_USER_AGENT): ExoPlayer {
+    fun createPlayer(
+        userAgent: String = DEFAULT_USER_AGENT,
+        referrer: String? = null,
+    ): ExoPlayer {
+        val headers = buildMap {
+            if (!referrer.isNullOrBlank()) {
+                put("Referer", referrer)
+            }
+        }
+
         val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
             .setUserAgent(userAgent)
+            .apply {
+                if (headers.isNotEmpty()) {
+                    setDefaultRequestProperties(headers)
+                }
+            }
 
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
 
-        return ExoPlayer.Builder(context)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+        val loadControl = DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                /* minBufferMs = */ 15_000,
+                /* maxBufferMs = */ 45_000,
+                /* bufferForPlaybackMs = */ 1_500,
+                /* bufferForPlaybackAfterRebufferMs = */ 3_000,
+            )
+            .build()
+
+        return ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
     }
 
     companion object {
-        const val DEFAULT_USER_AGENT = "OFE-TV/0.1.0 (Android)"
+        const val DEFAULT_USER_AGENT = "OFE-TV/0.2.0 (Android)"
     }
 }

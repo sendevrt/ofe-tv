@@ -1,0 +1,222 @@
+package com.ofetv.core.player
+
+import androidx.annotation.OptIn
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.VideoSize
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+enum class AspectRatioMode(val label: String) {
+    FIT("Fit"),
+    FILL("Fill"),
+    ZOOM("Zoom"),
+}
+
+data class TrackOption(
+    val groupIndex: Int,
+    val trackIndex: Int,
+    val label: String,
+    val language: String?,
+    val isSelected: Boolean,
+)
+
+data class PlaybackUiState(
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val errorMessage: String? = null,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    val videoFrameRate: Float = 0f,
+    val videoCodec: String? = null,
+    val audioCodec: String? = null,
+    val aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
+    val audioTracks: List<TrackOption> = emptyList(),
+    val subtitleTracks: List<TrackOption> = emptyList(),
+)
+
+/**
+ * Stateful wrapper around Media3 ExoPlayer exposing telemetry, track selection,
+ * aspect ratio control, and error handling for both TV and mobile surfaces.
+ */
+@OptIn(UnstableApi::class)
+class OfePlayerController(
+    private val playerFactory: PlayerFactory,
+) {
+    private var _exoPlayer: ExoPlayer? = null
+    val exoPlayer: ExoPlayer?
+        get() = _exoPlayer
+
+    private val _state = MutableStateFlow(PlaybackUiState())
+    val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+    private var currentUserAgent: String = PlayerFactory.DEFAULT_USER_AGENT
+    private var currentReferrer: String? = null
+
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            _state.update { it.copy(isPlaying = isPlaying) }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            _state.update {
+                it.copy(
+                    isBuffering = playbackState == Player.STATE_BUFFERING,
+                    errorMessage = if (playbackState == Player.STATE_READY) null else it.errorMessage,
+                )
+            }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            _state.update {
+                it.copy(videoWidth = videoSize.width, videoHeight = videoSize.height)
+            }
+        }
+
+        override fun onTracksChanged(tracks: Tracks) {
+            val audioList = mutableListOf<TrackOption>()
+            val subtitleList = mutableListOf<TrackOption>()
+            var videoCodec: String? = null
+            var videoFps = 0f
+            var audioCodec: String? = null
+
+            tracks.groups.forEachIndexed { groupIdx, group ->
+                when (group.type) {
+                    C.TRACK_TYPE_VIDEO -> {
+                        for (i in 0 until group.length) {
+                            if (group.isTrackSelected(i)) {
+                                val fmt = group.getTrackFormat(i)
+                                videoCodec = fmt.codecs ?: fmt.sampleMimeType?.substringAfter("/")
+                                if (fmt.frameRate > 0f) videoFps = fmt.frameRate
+                            }
+                        }
+                    }
+                    C.TRACK_TYPE_AUDIO -> {
+                        for (i in 0 until group.length) {
+                            val fmt = group.getTrackFormat(i)
+                            val selected = group.isTrackSelected(i)
+                            if (selected) {
+                                audioCodec = fmt.codecs ?: fmt.sampleMimeType?.substringAfter("/")
+                            }
+                            val lang = fmt.language?.uppercase() ?: "UND"
+                            val ch = if (fmt.channelCount > 0) "${fmt.channelCount}ch" else ""
+                            val label = listOfNotNull(fmt.label, lang, ch.ifEmpty { null }).joinToString(" • ")
+                            audioList += TrackOption(groupIdx, i, label, fmt.language, selected)
+                        }
+                    }
+                    C.TRACK_TYPE_TEXT -> {
+                        for (i in 0 until group.length) {
+                            val fmt = group.getTrackFormat(i)
+                            val lang = fmt.language?.uppercase() ?: "SUB"
+                            val label = listOfNotNull(fmt.label, lang).joinToString(" • ")
+                            subtitleList += TrackOption(groupIdx, i, label, fmt.language, group.isTrackSelected(i))
+                        }
+                    }
+                }
+            }
+
+            _state.update {
+                it.copy(
+                    videoCodec = videoCodec ?: it.videoCodec,
+                    videoFrameRate = if (videoFps > 0f) videoFps else it.videoFrameRate,
+                    audioCodec = audioCodec ?: it.audioCodec,
+                    audioTracks = audioList,
+                    subtitleTracks = subtitleList,
+                )
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            _state.update {
+                it.copy(
+                    isBuffering = false,
+                    isPlaying = false,
+                    errorMessage = error.localizedMessage ?: "Playback error (${error.errorCodeName})",
+                )
+            }
+        }
+    }
+
+    fun playStream(
+        streamUrl: String,
+        userAgent: String? = null,
+        referrer: String? = null,
+    ): ExoPlayer {
+        val targetAgent = userAgent?.ifBlank { null } ?: PlayerFactory.DEFAULT_USER_AGENT
+        val targetRef = referrer?.ifBlank { null }
+
+        if (_exoPlayer == null || targetAgent != currentUserAgent || targetRef != currentReferrer) {
+            release()
+            currentUserAgent = targetAgent
+            currentReferrer = targetRef
+            _exoPlayer = playerFactory.createPlayer(targetAgent, targetRef).also {
+                it.addListener(listener)
+            }
+        }
+
+        val player = _exoPlayer!!
+        _state.update {
+            it.copy(
+                isBuffering = true,
+                errorMessage = null,
+                videoWidth = 0,
+                videoHeight = 0,
+                videoFrameRate = 0f,
+                videoCodec = null,
+                audioCodec = null,
+            )
+        }
+        player.setMediaItem(MediaItem.fromUri(streamUrl))
+        player.prepare()
+        player.playWhenReady = true
+        return player
+    }
+
+    fun togglePlayPause() {
+        val player = _exoPlayer ?: return
+        if (player.isPlaying) player.pause() else player.play()
+    }
+
+    fun cycleAspectRatio(): AspectRatioMode {
+        val modes = AspectRatioMode.entries
+        val next = modes[(_state.value.aspectRatioMode.ordinal + 1) % modes.size]
+        _state.update { it.copy(aspectRatioMode = next) }
+        return next
+    }
+
+    fun selectAudioTrack(option: TrackOption) {
+        val player = _exoPlayer ?: return
+        val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
+        val params = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
+            .build()
+        player.trackSelectionParameters = params
+    }
+
+    fun selectSubtitleTrack(option: TrackOption?) {
+        val player = _exoPlayer ?: return
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (option == null) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+        } else {
+            val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            builder.setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    fun release() {
+        _exoPlayer?.removeListener(listener)
+        _exoPlayer?.release()
+        _exoPlayer = null
+    }
+}

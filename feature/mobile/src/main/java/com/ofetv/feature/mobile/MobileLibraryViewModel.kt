@@ -2,18 +2,27 @@ package com.ofetv.feature.mobile
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.media3.exoplayer.ExoPlayer
 import com.ofetv.core.data.db.EpgDao
 import com.ofetv.core.data.model.Channel
+import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
 import com.ofetv.core.data.repository.PlaylistRepository
 import com.ofetv.core.epg.MediaSyncCoordinator
+import com.ofetv.core.player.OfePlayerController
+import com.ofetv.core.player.PlaybackUiState
+import com.ofetv.core.player.PlayerFactory
+import com.ofetv.core.player.TrackOption
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -21,32 +30,103 @@ import javax.inject.Inject
 data class MobileLibraryUiState(
     val playlists: List<PlaylistSource> = emptyList(),
     val liveChannels: List<Channel> = emptyList(),
+    val movies: List<Channel> = emptyList(),
+    val series: List<Channel> = emptyList(),
+    val groups: List<String> = emptyList(),
+    val selectedGroup: String = GROUP_ALL,
+    val searchQuery: String = "",
+    val searchResults: List<Channel> = emptyList(),
+    val epgByChannel: Map<String, List<EpgProgram>> = emptyMap(),
     val epgProgramCount: Int = 0,
+    val activeChannel: Channel? = null,
+    val playbackState: PlaybackUiState = PlaybackUiState(),
     val isSyncing: Boolean = false,
     val statusMessage: String? = null,
-)
+) {
+    val filteredLiveChannels: List<Channel>
+        get() = when {
+            searchQuery.isNotBlank() -> searchResults.filter { it.mediaType == MediaType.LIVE }
+            selectedGroup == GROUP_ALL -> liveChannels
+            selectedGroup == GROUP_FAVORITES -> liveChannels.filter { it.isFavorite }
+            else -> liveChannels.filter { it.groupTitle == selectedGroup }
+        }
 
+    companion object {
+        const val GROUP_ALL = "All"
+        const val GROUP_FAVORITES = "Favorites"
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class MobileLibraryViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val syncCoordinator: MediaSyncCoordinator,
+    playerFactory: PlayerFactory,
     epgDao: EpgDao,
 ) : ViewModel() {
 
+    private val playerController = OfePlayerController(playerFactory)
+
+    val exoPlayer: ExoPlayer?
+        get() = playerController.exoPlayer
+
     private val syncing = MutableStateFlow(false)
     private val statusMessage = MutableStateFlow<String?>(null)
+    private val selectedGroup = MutableStateFlow(MobileLibraryUiState.GROUP_ALL)
+    private val searchQuery = MutableStateFlow("")
+    private val activeChannel = MutableStateFlow<Channel?>(null)
 
-    val uiState: StateFlow<MobileLibraryUiState> = combine(
+    private val nowMs = System.currentTimeMillis()
+    private val epgWindowFlow = playlistRepository.observeEpgWindow(
+        fromEpochMs = nowMs - 2L * 60 * 60 * 1000,
+        toEpochMs = nowMs + 12L * 60 * 60 * 1000,
+    )
+
+    private val searchResultsFlow = searchQuery.flatMapLatest { query ->
+        if (query.isBlank()) flowOf(emptyList()) else playlistRepository.searchChannels(query)
+    }
+
+    private val catalogFlow = combine(
         playlistRepository.observePlaylists(),
         playlistRepository.observeVisibleChannels(MediaType.LIVE),
+        playlistRepository.observeVisibleChannels(MediaType.MOVIE),
+        playlistRepository.observeVisibleChannels(MediaType.SERIES),
+        playlistRepository.observeGroups(MediaType.LIVE),
+    ) { playlists, live, movies, series, groups ->
+        CatalogSnapshot(playlists, live, movies, series, groups)
+    }
+
+    private val epgAndSearchFlow = combine(
+        epgWindowFlow,
         epgDao.observeProgramCount(),
-        syncing,
-        statusMessage,
-    ) { playlists, channels, epgCount, isSyncing, status ->
+        selectedGroup,
+        searchQuery,
+        searchResultsFlow,
+    ) { epgMap, epgCount, group, query, results ->
+        EpgSearchSnapshot(epgMap, epgCount, group, query, results)
+    }
+
+    val uiState: StateFlow<MobileLibraryUiState> = combine(
+        catalogFlow,
+        epgAndSearchFlow,
+        activeChannel,
+        playerController.state,
+        combine(syncing, statusMessage) { s, m -> s to m },
+    ) { catalog, epgSearch, active, playback, (isSyncing, status) ->
         MobileLibraryUiState(
-            playlists = playlists,
-            liveChannels = channels,
-            epgProgramCount = epgCount,
+            playlists = catalog.playlists,
+            liveChannels = catalog.live,
+            movies = catalog.movies,
+            series = catalog.series,
+            groups = catalog.groups,
+            selectedGroup = epgSearch.selectedGroup,
+            searchQuery = epgSearch.searchQuery,
+            searchResults = epgSearch.searchResults,
+            epgByChannel = epgSearch.epgByChannel,
+            epgProgramCount = epgSearch.epgProgramCount,
+            activeChannel = active,
+            playbackState = playback,
             isSyncing = isSyncing,
             statusMessage = status,
         )
@@ -55,6 +135,63 @@ class MobileLibraryViewModel @Inject constructor(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = MobileLibraryUiState(),
     )
+
+    fun selectGroup(group: String) {
+        selectedGroup.value = group
+    }
+
+    fun updateSearchQuery(query: String) {
+        searchQuery.value = query
+    }
+
+    fun playChannel(channel: Channel) {
+        activeChannel.value = channel
+        playerController.playStream(
+            streamUrl = channel.streamUrl,
+            userAgent = channel.userAgent,
+            referrer = channel.referrer,
+        )
+    }
+
+    fun stopPlayback() {
+        playerController.release()
+        activeChannel.value = null
+    }
+
+    fun zapNext() {
+        val list = uiState.value.filteredLiveChannels
+        if (list.isEmpty()) return
+        val currentIdx = list.indexOfFirst { it.id == activeChannel.value?.id }
+        playChannel(list[(currentIdx + 1) % list.size])
+    }
+
+    fun zapPrevious() {
+        val list = uiState.value.filteredLiveChannels
+        if (list.isEmpty()) return
+        val currentIdx = list.indexOfFirst { it.id == activeChannel.value?.id }
+        val prevIdx = if (currentIdx <= 0) list.lastIndex else currentIdx - 1
+        playChannel(list[prevIdx])
+    }
+
+    fun togglePlayPause() = playerController.togglePlayPause()
+
+    fun cycleAspectRatio() {
+        playerController.cycleAspectRatio()
+    }
+
+    fun selectAudioTrack(option: TrackOption) = playerController.selectAudioTrack(option)
+
+    fun selectSubtitleTrack(option: TrackOption?) = playerController.selectSubtitleTrack(option)
+
+    fun toggleFavorite(channel: Channel) {
+        viewModelScope.launch {
+            val newFav = !channel.isFavorite
+            playlistRepository.setChannelFavorite(channel.id, newFav)
+            if (activeChannel.value?.id == channel.id) {
+                activeChannel.value = channel.copy(isFavorite = newFav)
+            }
+        }
+    }
 
     fun addAndSyncPlaylist(
         name: String,
@@ -121,4 +258,25 @@ class MobileLibraryViewModel @Inject constructor(
             statusMessage.value = "Playlist removed."
         }
     }
+
+    override fun onCleared() {
+        super.onCleared()
+        playerController.release()
+    }
+
+    private data class CatalogSnapshot(
+        val playlists: List<PlaylistSource>,
+        val live: List<Channel>,
+        val movies: List<Channel>,
+        val series: List<Channel>,
+        val groups: List<String>,
+    )
+
+    private data class EpgSearchSnapshot(
+        val epgByChannel: Map<String, List<EpgProgram>>,
+        val epgProgramCount: Int,
+        val selectedGroup: String,
+        val searchQuery: String,
+        val searchResults: List<Channel>,
+    )
 }

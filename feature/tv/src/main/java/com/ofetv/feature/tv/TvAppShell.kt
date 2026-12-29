@@ -11,18 +11,23 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.OutlinedTextField
@@ -34,11 +39,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -49,6 +56,8 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import androidx.tv.material3.darkColorScheme
+import coil.compose.AsyncImage
+import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.PlaylistType
 
 private enum class TvSection(val label: String, val icon: ImageVector) {
@@ -56,6 +65,7 @@ private enum class TvSection(val label: String, val icon: ImageVector) {
     EPG("TV Guide", Icons.Default.CalendarMonth),
     MOVIES("Movies", Icons.Default.Movie),
     SERIES("Series", Icons.Default.Tv),
+    SEARCH("Search", Icons.Default.Search),
     RECORDINGS("Recordings", Icons.Default.FiberManualRecord),
     PLAYLISTS("Playlists", Icons.AutoMirrored.Filled.PlaylistAdd),
     SETTINGS("Settings & Legal", Icons.Default.Settings),
@@ -81,11 +91,31 @@ fun TvAppShell(
 
     MaterialTheme(colorScheme = tvColors) {
         Surface(modifier = Modifier.fillMaxSize()) {
-            if (!disclaimerAccepted) {
-                TvLegalDisclaimerScreen(onAccept = onAcceptDisclaimer)
-            } else {
-                TvMainContent(
+            val active = libraryState.activeChannel
+            when {
+                !disclaimerAccepted -> TvLegalDisclaimerScreen(onAccept = onAcceptDisclaimer)
+                active != null -> {
+                    val programs = active.epgChannelId?.let { libraryState.epgByChannel[it] }.orEmpty()
+                    TvPlayerOverlay(
+                        channel = active,
+                        exoPlayer = libraryViewModel.exoPlayer,
+                        playbackState = libraryState.playbackState,
+                        epgPrograms = programs,
+                        onZapPrevious = libraryViewModel::zapPrevious,
+                        onZapNext = libraryViewModel::zapNext,
+                        onTogglePlayPause = libraryViewModel::togglePlayPause,
+                        onCycleAspectRatio = libraryViewModel::cycleAspectRatio,
+                        onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
+                        onSelectAudio = libraryViewModel::selectAudioTrack,
+                        onSelectSubtitle = libraryViewModel::selectSubtitleTrack,
+                        onClose = libraryViewModel::stopPlayback,
+                    )
+                }
+                else -> TvMainContent(
                     state = libraryState,
+                    onSelectGroup = libraryViewModel::selectGroup,
+                    onSearchQueryChange = libraryViewModel::updateSearchQuery,
+                    onPlayChannel = libraryViewModel::playChannel,
                     onAddPlaylist = libraryViewModel::addAndSyncPlaylist,
                     onSyncPlaylist = libraryViewModel::syncPlaylist,
                     onTogglePlaylist = libraryViewModel::togglePlaylist,
@@ -165,6 +195,9 @@ private fun TvLegalDisclaimerScreen(onAccept: () -> Unit) {
 @Composable
 private fun TvMainContent(
     state: TvLibraryUiState,
+    onSelectGroup: (String) -> Unit,
+    onSearchQueryChange: (String) -> Unit,
+    onPlayChannel: (Channel) -> Unit,
     onAddPlaylist: (String, PlaylistType, String, String?, String?, String?, String?) -> Unit,
     onSyncPlaylist: (Long) -> Unit,
     onTogglePlaylist: (Long, Boolean) -> Unit,
@@ -179,18 +212,18 @@ private fun TvMainContent(
     ) {
         Column(
             modifier = Modifier
-                .width(240.dp)
+                .width(230.dp)
                 .fillMaxHeight()
                 .background(Color(0xFF0F172A))
-                .padding(horizontal = 16.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(horizontal = 14.dp, vertical = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = "OFE TV",
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF38BDF8),
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             )
 
             TvSection.entries.forEach { section ->
@@ -199,11 +232,8 @@ private fun TvMainContent(
                     onClick = { selectedSection = section },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Icon(
-                        imageVector = section.icon,
-                        contentDescription = section.label,
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
+                    Icon(imageVector = section.icon, contentDescription = section.label)
+                    Spacer(modifier = Modifier.width(10.dp))
                     Text(
                         text = section.label,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
@@ -216,17 +246,63 @@ private fun TvMainContent(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxHeight()
-                .padding(36.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
                 text = selectedSection.label,
-                style = MaterialTheme.typography.displaySmall,
+                style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFFF8FAFC),
             )
 
             when (selectedSection) {
+                TvSection.LIVE_TV -> {
+                    TvLiveChannelsPane(
+                        state = state,
+                        onSelectGroup = onSelectGroup,
+                        onPlayChannel = onPlayChannel,
+                    )
+                }
+                TvSection.EPG -> {
+                    TvEpgGrid(
+                        channels = state.filteredLiveChannels,
+                        epgByChannel = state.epgByChannel,
+                        onSelectChannel = onPlayChannel,
+                    )
+                }
+                TvSection.MOVIES -> {
+                    TvVodListPane(
+                        items = state.movies,
+                        emptyMessage = "No movies found in your playlists yet.",
+                        onPlay = onPlayChannel,
+                    )
+                }
+                TvSection.SERIES -> {
+                    TvVodListPane(
+                        items = state.series,
+                        emptyMessage = "No series found in your playlists yet.",
+                        onPlay = onPlayChannel,
+                    )
+                }
+                TvSection.SEARCH -> {
+                    OutlinedTextField(
+                        value = state.searchQuery,
+                        onValueChange = onSearchQueryChange,
+                        label = { Text("Search channels, movies, or categories") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    TvVodListPane(
+                        items = state.searchResults,
+                        emptyMessage = if (state.searchQuery.isBlank()) {
+                            "Type a query to search across all enabled playlists."
+                        } else {
+                            "No matches for \"${state.searchQuery}\"."
+                        },
+                        onPlay = onPlayChannel,
+                    )
+                }
                 TvSection.PLAYLISTS -> {
                     TvPlaylistsPane(
                         state = state,
@@ -236,76 +312,137 @@ private fun TvMainContent(
                         onDeletePlaylist = onDeletePlaylist,
                     )
                 }
-                TvSection.LIVE_TV -> {
-                    if (state.liveChannels.isEmpty()) {
-                        Text(
-                            text = "No channels loaded yet. Open Playlists to add an M3U, Xtream Codes, or Stalker Portal source.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = Color(0xFF94A3B8),
-                        )
-                    } else {
-                        Text(
-                            text = "${state.liveChannels.size} channels ready • ${state.epgProgramCount} EPG programs cached",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFF38BDF8),
-                        )
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.liveChannels.take(100), key = { it.id }) { channel ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .background(Color(0xFF0F172A))
-                                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                ) {
-                                    Text(
-                                        text = "${channel.channelNumber}. ${channel.name}",
-                                        color = Color(0xFFF8FAFC),
-                                    )
-                                    Text(
-                                        text = channel.groupTitle,
-                                        color = Color(0xFF94A3B8),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                TvSection.EPG -> {
-                    Text(
-                        text = "${state.epgProgramCount} EPG programs indexed in local Room storage. Full timeline grid lands in Phase 3.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFF94A3B8),
-                    )
-                }
-                TvSection.MOVIES -> {
-                    Text(
-                        text = "On-demand movies from your playlists will appear here.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFF94A3B8),
-                    )
-                }
-                TvSection.SERIES -> {
-                    Text(
-                        text = "On-demand series and episodes from your playlists will appear here.",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFF94A3B8),
-                    )
-                }
                 TvSection.RECORDINGS -> {
                     Text(
-                        text = "Scheduled and completed local/network DVR recordings will appear here.",
+                        text = "Scheduled and completed local/network DVR recordings will be enabled in Phase 4.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color(0xFF94A3B8),
                     )
                 }
                 TvSection.SETTINGS -> {
                     Text(
-                        text = "OFE TV v0.1.0 • Licensed under GNU GPL v3.0.\n" +
-                            "Media player only — no content or playlists are included.",
+                        text = "OFE TV v0.2.0 • Licensed under GNU GPL v3.0.\n" +
+                            "Media player only — no content or playlists are included.\n" +
+                            "Cached EPG programs: ${state.epgProgramCount}",
                         style = MaterialTheme.typography.bodyLarge,
                         color = Color(0xFF94A3B8),
                     )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun TvLiveChannelsPane(
+    state: TvLibraryUiState,
+    onSelectGroup: (String) -> Unit,
+    onPlayChannel: (Channel) -> Unit,
+) {
+    if (state.liveChannels.isEmpty()) {
+        Text(
+            text = "No channels loaded yet. Open Playlists to add an M3U, Xtream Codes, or Stalker Portal source.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = Color(0xFF94A3B8),
+        )
+        return
+    }
+
+    val allGroups = listOf(TvLibraryUiState.GROUP_ALL, TvLibraryUiState.GROUP_FAVORITES) + state.groups
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(allGroups, key = { it }) { group ->
+            Button(onClick = { onSelectGroup(group) }) {
+                Text(
+                    text = group,
+                    fontWeight = if (state.selectedGroup == group) FontWeight.Bold else FontWeight.Normal,
+                )
+            }
+        }
+    }
+
+    val now = System.currentTimeMillis()
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(state.filteredLiveChannels.take(200), key = { it.id }) { channel ->
+            val currentProgram = channel.epgChannelId
+                ?.let { state.epgByChannel[it] }
+                ?.firstOrNull { now in it.startEpochMs..it.endEpochMs }
+
+            Button(
+                onClick = { onPlayChannel(channel) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        if (!channel.logoUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = channel.logoUrl,
+                                contentDescription = channel.name,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                        }
+                        Column {
+                            Text(
+                                text = "${channel.channelNumber}. ${channel.name}",
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = currentProgram?.title ?: channel.groupTitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF94A3B8),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    if (channel.isFavorite) {
+                        Icon(
+                            imageVector = Icons.Default.Favorite,
+                            contentDescription = "Favorite",
+                            tint = Color(0xFF38BDF8),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun TvVodListPane(
+    items: List<Channel>,
+    emptyMessage: String,
+    onPlay: (Channel) -> Unit,
+) {
+    if (items.isEmpty()) {
+        Text(text = emptyMessage, style = MaterialTheme.typography.bodyLarge, color = Color(0xFF94A3B8))
+        return
+    }
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        items(items.take(150), key = { it.id }) { item ->
+            Button(
+                onClick = { onPlay(item) },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = item.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(text = item.groupTitle, style = MaterialTheme.typography.bodySmall, color = Color(0xFF94A3B8))
                 }
             }
         }

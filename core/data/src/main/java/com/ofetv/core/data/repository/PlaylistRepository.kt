@@ -4,9 +4,11 @@ import android.content.Context
 import android.net.Uri
 import com.ofetv.core.data.db.ChannelDao
 import com.ofetv.core.data.db.ChannelEntity
+import com.ofetv.core.data.db.EpgDao
 import com.ofetv.core.data.db.PlaylistDao
 import com.ofetv.core.data.db.PlaylistEntity
 import com.ofetv.core.data.model.Channel
+import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
@@ -36,6 +38,7 @@ class PlaylistRepository @Inject constructor(
     @ApplicationContext private val context: Context,
     private val playlistDao: PlaylistDao,
     private val channelDao: ChannelDao,
+    private val epgDao: EpgDao,
     private val okHttpClient: OkHttpClient,
     private val m3uParser: M3uParser,
     private val xtreamCodesClient: XtreamCodesClient,
@@ -69,6 +72,27 @@ class PlaylistRepository @Inject constructor(
 
     fun observeGroups(mediaType: MediaType = MediaType.LIVE): Flow<List<String>> =
         channelDao.observeGroups(mediaType.name)
+
+    fun observeFavorites(): Flow<List<Channel>> =
+        channelDao.observeFavorites().map { list -> list.map { it.toDomain() } }
+
+    fun searchChannels(query: String): Flow<List<Channel>> =
+        channelDao.searchVisible(query.trim()).map { list -> list.map { it.toDomain() } }
+
+    fun observeEpgWindow(fromEpochMs: Long, toEpochMs: Long): Flow<Map<String, List<EpgProgram>>> =
+        epgDao.observeProgramsInWindow(fromEpochMs, toEpochMs).map { entities ->
+            entities.map {
+                EpgProgram(
+                    id = it.id,
+                    epgChannelId = it.epgChannelId,
+                    title = it.title,
+                    description = it.description,
+                    category = it.category,
+                    startEpochMs = it.startEpochMs,
+                    endEpochMs = it.endEpochMs,
+                )
+            }.groupBy { it.epgChannelId }
+        }
 
     suspend fun addPlaylist(source: PlaylistSource): Long = playlistDao.upsert(
         PlaylistEntity(
