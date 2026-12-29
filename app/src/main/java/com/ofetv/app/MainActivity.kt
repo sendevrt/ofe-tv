@@ -16,18 +16,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ofetv.core.data.analytics.AnalyticsTracker
 import com.ofetv.feature.mobile.MobileAppShell
 import com.ofetv.feature.tv.TvAppShell
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
+    @Inject
+    lateinit var analyticsTracker: AnalyticsTracker
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val isTv = isTelevisionDevice()
+        analyticsTracker.trackAppOpened(if (isTv) "tv" else "mobile")
         if (!isTv) {
             enableEdgeToEdge()
         }

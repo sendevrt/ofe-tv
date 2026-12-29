@@ -3,6 +3,7 @@ package com.ofetv.feature.tv
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.exoplayer.ExoPlayer
+import com.ofetv.core.data.analytics.AnalyticsTracker
 import com.ofetv.core.data.backup.BackupRestoreManager
 import com.ofetv.core.data.db.EpgDao
 import com.ofetv.core.data.db.RecordingEntity
@@ -106,6 +107,7 @@ class TvLibraryViewModel @Inject constructor(
     private val updateChecker: AppUpdateChecker,
     private val tmdbMetadataClient: TmdbMetadataClient,
     private val reminderScheduler: ProgramReminderScheduler,
+    private val analyticsTracker: AnalyticsTracker,
     playerFactory: PlayerFactory,
     epgDao: EpgDao,
 ) : ViewModel() {
@@ -333,6 +335,7 @@ class TvLibraryViewModel @Inject constructor(
             statusMessage.value = "Catch-up is not supported for ${channel.name}."
             return
         }
+        analyticsTracker.trackFeatureUsed("catchup", "tv")
         playChannel(
             channel.copy(
                 name = "${channel.name} (Catch-up: ${program.title})",
@@ -402,6 +405,7 @@ class TvLibraryViewModel @Inject constructor(
 
     // Multiview
     fun openMultiview(initialChannel: Channel? = null) {
+        analyticsTracker.trackFeatureUsed("multiview", "tv")
         playerController.release()
         activeChannel.value = null
         isMultiviewOpen.value = true
@@ -431,6 +435,7 @@ class TvLibraryViewModel @Inject constructor(
             return
         }
         val channel = activeChannel.value ?: return
+        analyticsTracker.trackFeatureUsed("dvr_record", "tv")
         viewModelScope.launch {
             val id = dvrRecordingManager.startRecording(channel)
             activeRecordingId.value = id
@@ -526,6 +531,7 @@ class TvLibraryViewModel @Inject constructor(
     }
 
     fun setAccentTheme(theme: AccentTheme) {
+        analyticsTracker.trackFeatureUsed("theme_changed", "tv")
         viewModelScope.launch { preferencesRepository.setAccentTheme(theme) }
     }
 
@@ -589,6 +595,7 @@ class TvLibraryViewModel @Inject constructor(
                 )
                 syncCoordinator.syncPlaylistAndEpg(id)
             }.onSuccess { report ->
+                analyticsTracker.trackPlaylistAdded(type.name, "tv")
                 statusMessage.value = "Imported ${report.channelsImported} channels and ${report.epgProgramsImported} EPG entries."
             }.onFailure { err ->
                 statusMessage.value = "Sync failed: ${err.message ?: "Unknown error"}"

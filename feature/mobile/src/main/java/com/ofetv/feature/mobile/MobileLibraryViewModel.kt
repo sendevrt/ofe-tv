@@ -3,6 +3,7 @@ package com.ofetv.feature.mobile
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.exoplayer.ExoPlayer
+import com.ofetv.core.data.analytics.AnalyticsTracker
 import com.ofetv.core.data.backup.BackupRestoreManager
 import com.ofetv.core.data.db.EpgDao
 import com.ofetv.core.data.db.RecordingEntity
@@ -87,6 +88,7 @@ class MobileLibraryViewModel @Inject constructor(
     private val preferencesRepository: UserPreferencesRepository,
     private val backupRestoreManager: BackupRestoreManager,
     private val updateChecker: AppUpdateChecker,
+    private val analyticsTracker: AnalyticsTracker,
     playerFactory: PlayerFactory,
     epgDao: EpgDao,
 ) : ViewModel() {
@@ -260,6 +262,7 @@ class MobileLibraryViewModel @Inject constructor(
 
     fun castCurrentChannel() {
         val channel = activeChannel.value ?: return
+        analyticsTracker.trackFeatureUsed("cast", "mobile")
         val sent = castController.castChannel(channel)
         statusMessage.value = if (sent) {
             "Casting ${channel.name} to Chromecast..."
@@ -365,6 +368,7 @@ class MobileLibraryViewModel @Inject constructor(
                 )
                 syncCoordinator.syncPlaylistAndEpg(id)
             }.onSuccess { report ->
+                analyticsTracker.trackPlaylistAdded(type.name, "mobile")
                 statusMessage.value = "Imported ${report.channelsImported} channels and ${report.epgProgramsImported} EPG entries."
             }.onFailure { err ->
                 statusMessage.value = "Sync failed: ${err.message ?: "Unknown error"}"

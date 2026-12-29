@@ -23,6 +23,7 @@ castFramework = "22.0.0"
 smbj = "0.13.0"
 okhttp = "4.12.0"
 coil = "2.7.0"
+posthog = "3.11.1"
 
 junit = "4.13.2"
 androidxTestExtJunit = "1.2.1"
@@ -75,6 +76,7 @@ smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
 
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
+posthog-android = { group = "com.posthog", name = "posthog-android", version.ref = "posthog" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }

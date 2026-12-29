@@ -15,9 +15,22 @@ val localKeystoreProps = Properties().apply {
     }
 }
 
+val localProps = Properties().apply {
+    val propsFile = rootProject.file("local.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+
 fun signingProp(envKey: String, propKey: String): String? =
     System.getenv(envKey)?.takeIf { it.isNotBlank() }
         ?: localKeystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+
+fun configProp(envKey: String, propKey: String, defaultValue: String = ""): String =
+    System.getenv(envKey)?.takeIf { it.isNotBlank() }
+        ?: localKeystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+        ?: defaultValue
 
 android {
     namespace = "com.ofetv.app"
@@ -29,6 +42,11 @@ android {
         targetSdk = 35
         versionCode = 100
         versionName = "1.0.0"
+
+        val posthogApiKey = configProp("OFE_TV_POSTHOG_API_KEY", "posthogApiKey", "")
+        val posthogHost = configProp("OFE_TV_POSTHOG_HOST", "posthogHost", "https://us.i.posthog.com")
+        buildConfigField("String", "POSTHOG_API_KEY", "\"$posthogApiKey\"")
+        buildConfigField("String", "POSTHOG_HOST", "\"$posthogHost\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -112,6 +130,7 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.hilt.work)
     ksp(libs.androidx.hilt.compiler)
+    implementation(libs.posthog.android)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.ext.junit)

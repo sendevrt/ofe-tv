@@ -32,3 +32,6 @@
 -dontwarn javax.el.**
 -dontwarn net.engio.mbassy.**
 -keep class com.hierynomus.** { *; }
+
+# PostHog Android SDK
+-dontwarn com.posthog.**

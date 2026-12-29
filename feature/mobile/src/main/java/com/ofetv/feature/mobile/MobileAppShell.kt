@@ -178,7 +178,9 @@ private fun MobileLegalDisclaimerScreen(onAccept: () -> Unit) {
                 )
                 Text(
                     text = "You are solely responsible for supplying your own legal media sources " +
-                        "and complying with applicable copyright laws. Distributed under GNU GPL v3.0 without warranty.",
+                        "and complying with applicable copyright laws. Anonymous app usage telemetry " +
+                        "(never playlists, credentials, or viewing history) is collected to improve the app. " +
+                        "Distributed under GNU GPL v3.0 without warranty.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF94A3B8),
                 )

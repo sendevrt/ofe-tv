@@ -246,7 +246,8 @@ private fun TvLegalDisclaimerScreen(onAccept: () -> Unit) {
             Text(
                 text = "You are solely responsible for adding your own legally obtained playlists " +
                     "and complying with all applicable copyright and broadcasting laws. " +
-                    "This software is distributed under the GNU GPL v3.0 without warranty.",
+                    "OFE TV collects anonymous app usage telemetry (never playlists, credentials, or viewing history) " +
+                    "to improve stability. Distributed under the GNU GPL v3.0 without warranty.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFF94A3B8),
             )

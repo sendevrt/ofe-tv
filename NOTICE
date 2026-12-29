@@ -40,6 +40,14 @@ governed by its respective license:
   Copyright Google LLC
   License: Apache License 2.0
 
+- PostHog Android SDK
+  Copyright PostHog, Inc.
+  License: MIT License
+
+- SMBJ
+  Copyright Jeroen van Erp and contributors
+  License: Apache License 2.0
+
 All trademarks, service marks, and product names referenced in compatibility
 notes (such as Android, Android TV, Google TV, and Chromecast) are the property
 of their respective owners.

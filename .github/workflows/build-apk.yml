@@ -32,6 +32,9 @@ jobs:
         run: ./gradlew testDebugUnitTest
 
       - name: Build Debug APK
+        env:
+          OFE_TV_POSTHOG_API_KEY: ${{ secrets.OFE_TV_POSTHOG_API_KEY }}
+          OFE_TV_POSTHOG_HOST: ${{ secrets.OFE_TV_POSTHOG_HOST }}
         run: ./gradlew assembleDebug
 
       - name: Upload Debug APK artifact
@@ -56,6 +59,8 @@ jobs:
           OFE_TV_KEYSTORE_PASSWORD: ${{ secrets.OFE_TV_KEYSTORE_PASSWORD }}
           OFE_TV_KEY_ALIAS: ${{ secrets.OFE_TV_KEY_ALIAS }}
           OFE_TV_KEY_PASSWORD: ${{ secrets.OFE_TV_KEY_PASSWORD }}
+          OFE_TV_POSTHOG_API_KEY: ${{ secrets.OFE_TV_POSTHOG_API_KEY }}
+          OFE_TV_POSTHOG_HOST: ${{ secrets.OFE_TV_POSTHOG_HOST }}
         run: |
           ./gradlew assembleRelease
           TAG_NAME="${GITHUB_REF_NAME}"
