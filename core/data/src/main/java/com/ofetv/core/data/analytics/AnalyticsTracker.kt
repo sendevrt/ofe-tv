@@ -3,7 +3,7 @@ package com.ofetv.core.data.analytics
 /**
  * Anonymous, privacy-preserving product telemetry contract.
  * Never pass playlist URLs, credentials, MAC addresses, channel names, or watched titles.
- * Every emitted event automatically carries the `system = "ofe-tv"` tag.
+ * Every emitted event automatically carries the `system = "ofe-tv-android"` tag.
  */
 interface AnalyticsTracker {
     fun initialize()
@@ -49,7 +49,7 @@ interface AnalyticsTracker {
 
     companion object {
         const val SYSTEM_TAG_KEY = "system"
-        const val SYSTEM_TAG_VALUE = "ofe-tv"
+        const val SYSTEM_TAG_VALUE = "ofe-tv-android"
 
         fun enrichProperties(properties: Map<String, Any>): Map<String, Any> =
             buildMap(properties.size + 1) {
