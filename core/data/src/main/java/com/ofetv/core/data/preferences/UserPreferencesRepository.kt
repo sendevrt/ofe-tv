@@ -14,11 +14,12 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 enum class AccentTheme(val label: String, val primaryArgb: Long) {
+    AFRICAN_GOLD("African Gold", 0xFFF59E0B),
     OCEAN_BLUE("Ocean Blue", 0xFF38BDF8),
-    EMERALD("Emerald", 0xFF34D399),
+    EMERALD("Emerald", 0xFF14B8A6),
     AMETHYST("Amethyst", 0xFFA78BFA),
     CRIMSON("Crimson", 0xFFFB7185),
-    AMBER("Amber", 0xFFFBBF24),
+    TERRACOTTA("Terracotta", 0xFFEA580C),
 }
 
 data class SmbConfig(
@@ -37,7 +38,7 @@ data class AppPreferences(
     val parentalControlEnabled: Boolean = false,
     val parentalPinConfigured: Boolean = false,
     val lockedGroups: Set<String> = emptySet(),
-    val accentTheme: AccentTheme = AccentTheme.OCEAN_BLUE,
+    val accentTheme: AccentTheme = AccentTheme.AFRICAN_GOLD,
     val autoFrameRateEnabled: Boolean = true,
     val smbConfig: SmbConfig = SmbConfig(),
     val tmdbApiKey: String = "",
@@ -65,7 +66,7 @@ class UserPreferencesRepository @Inject constructor(
 
     val preferences: Flow<AppPreferences> = dataStore.data.map { prefs ->
         val themeName = prefs[Keys.ACCENT_THEME]
-        val theme = AccentTheme.entries.firstOrNull { it.name == themeName } ?: AccentTheme.OCEAN_BLUE
+        val theme = AccentTheme.entries.firstOrNull { it.name == themeName } ?: AccentTheme.AFRICAN_GOLD
         AppPreferences(
             disclaimerAccepted = prefs[Keys.DISCLAIMER_ACCEPTED] ?: false,
             parentalControlEnabled = prefs[Keys.PARENTAL_ENABLED] ?: false,

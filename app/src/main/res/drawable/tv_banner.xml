@@ -5,31 +5,87 @@
     android:viewportWidth="320"
     android:viewportHeight="180">
 
-    <!-- Dark slate background for Android TV / Google TV launcher banner -->
+    <!-- Deep obsidian midnight indigo canvas -->
     <path
-        android:fillColor="#0F172A"
+        android:fillColor="#0B1120"
         android:pathData="M0,0h320v180h-320z" />
 
-    <!-- Subtle top accent bar -->
+    <!-- Subtle background geometric diamond aura behind emblem -->
     <path
-        android:fillColor="#38BDF8"
-        android:pathData="M0,0h320v8h-320z" />
+        android:fillColor="#131D33"
+        android:pathData="M78,12 L156,90 L78,168 L0,90 Z" />
 
-    <!-- Stylized TV screen icon -->
-    <path
-        android:fillColor="#38BDF8"
-        android:pathData="M96,46h128c8.8,0 16,7.2 16,16v60c0,8.8 -7.2,16 -16,16h-128c-8.8,0 -16,-7.2 -16,-16v-60c0,-8.8 7.2,-16 16,-16z" />
-    <path
-        android:fillColor="#020617"
-        android:pathData="M104,56h112c4.4,0 8,3.6 8,8v44c0,4.4 -3.6,8 -8,8h-112c-4.4,0 -8,-3.6 -8,-8v-44c0,-4.4 3.6,-8 8,-8z" />
+    <!-- Top Kente-inspired geometric accent strip -->
+    <path android:fillColor="#F59E0B" android:pathData="M0,0h64v8h-64z" />
+    <path android:fillColor="#EA580C" android:pathData="M64,0h64v8h-64z" />
+    <path android:fillColor="#14B8A6" android:pathData="M128,0h64v8h-64z" />
+    <path android:fillColor="#F59E0B" android:pathData="M192,0h64v8h-64z" />
+    <path android:fillColor="#EA580C" android:pathData="M256,0h64v8h-64z" />
 
-    <!-- Play triangle inside screen -->
-    <path
-        android:fillColor="#38BDF8"
-        android:pathData="M148,70l32,18l-32,18z" />
+    <!-- Bottom Kente-inspired geometric accent strip -->
+    <path android:fillColor="#EA580C" android:pathData="M0,172h64v8h-64z" />
+    <path android:fillColor="#14B8A6" android:pathData="M64,172h64v8h-64z" />
+    <path android:fillColor="#F59E0B" android:pathData="M128,172h64v8h-64z" />
+    <path android:fillColor="#EA580C" android:pathData="M192,172h64v8h-64z" />
+    <path android:fillColor="#14B8A6" android:pathData="M256,172h64v8h-64z" />
 
-    <!-- TV stand -->
+    <!-- Left: African Geometric Shield + Play Emblem (centered at 78, 90) -->
     <path
-        android:fillColor="#94A3B8"
-        android:pathData="M132,144h56v6h-56z" />
+        android:fillColor="#F59E0B"
+        android:pathData="M78,36 L124,63 L124,117 L78,144 L32,117 L32,63 Z" />
+    <path
+        android:fillColor="#0B1120"
+        android:pathData="M78,44 L117,67 L117,113 L78,136 L39,113 L39,67 Z" />
+    <path
+        android:fillColor="#EA580C"
+        android:pathData="M78,48 L92,56 L78,62 L64,56 Z M78,132 L92,124 L78,118 L64,124 Z" />
+    <path
+        android:fillColor="#14B8A6"
+        android:pathData="M43,90 L50,83 L57,90 L50,97 Z M113,90 L106,83 L99,90 L106,97 Z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M66,70 L98,90 L66,110 Z" />
+    <path
+        android:fillColor="#FEF3C7"
+        android:pathData="M66,70 L98,90 L76,90 Z" />
+
+    <!-- Right: Bold Geometric "OFE" Wordmark (y = 64..116) -->
+    <!-- O (x = 148..178) -->
+    <path
+        android:fillColor="#FEF3C7"
+        android:pathData="M148,66h30v48h-30z" />
+    <path
+        android:fillColor="#0B1120"
+        android:pathData="M156,74h14v32h-14z" />
+
+    <!-- F (x = 186..212) -->
+    <path
+        android:fillColor="#FEF3C7"
+        android:pathData="M186,66h26v8h-18v12h15v8h-15v20h-8z" />
+
+    <!-- E (x = 220..246) -->
+    <path
+        android:fillColor="#FEF3C7"
+        android:pathData="M220,66h26v8h-18v12h16v8h-16v12h18v8h-26z" />
+
+    <!-- Gold "TV" Badge (x = 256..302, y = 66..114) -->
+    <path
+        android:fillColor="#F59E0B"
+        android:pathData="M256,66h46v48h-46z" />
+    <!-- T inside badge -->
+    <path
+        android:fillColor="#0B1120"
+        android:pathData="M261,76h18v6h-6v22h-6v-22h-6z" />
+    <!-- V inside badge -->
+    <path
+        android:fillColor="#0B1120"
+        android:pathData="M281,76h6l4,19l4,-19h6l-7,28h-6z" />
+
+    <!-- Accent underline bar under OFE TV -->
+    <path
+        android:fillColor="#14B8A6"
+        android:pathData="M148,124h100v4h-100z" />
+    <path
+        android:fillColor="#EA580C"
+        android:pathData="M256,124h46v4h-46z" />
 </vector>
