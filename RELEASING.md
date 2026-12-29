@@ -41,7 +41,7 @@ To have GitHub Actions automatically sign and publish `ofe-tv-vX.Y.Z.apk` + `SHA
    - `OFE_TV_KEYSTORE_PASSWORD` — your keystore password
    - `OFE_TV_KEY_ALIAS` — e.g. `ofe-tv-release`
    - `OFE_TV_KEY_PASSWORD` — your key password
-   - `OFE_TV_POSTHOG_API_KEY` *(optional)* — your PostHog project API key (`phc_...`); all events automatically include `system = "ofe-tv"`
+   - `OFE_TV_POSTHOG_API_KEY` *(optional)* — your PostHog project API key (`phc_...`); all events automatically include `system = "ofe-tv-android"`
    - `OFE_TV_POSTHOG_HOST` *(optional)* — defaults to `https://us.i.posthog.com` (set `https://eu.i.posthog.com` for EU Cloud or your self-hosted URL)
 3. Push a version tag to cut a release:
    ```bash
