@@ -62,6 +62,8 @@ import com.ofetv.core.data.db.RecordingEntity
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.preferences.AccentTheme
+import com.ofetv.core.data.update.AppUpdateChecker
 
 private enum class TvSection(val label: String, val icon: ImageVector) {
     LIVE_TV("Live TV", Icons.Default.LiveTv),
@@ -82,16 +84,17 @@ fun TvAppShell(
     onAcceptDisclaimer: () -> Unit,
     libraryViewModel: TvLibraryViewModel = hiltViewModel(),
 ) {
+    val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+    val accentColor = Color(libraryState.appPreferences.accentTheme.primaryArgb)
+
     val tvColors = darkColorScheme(
-        primary = Color(0xFF38BDF8),
+        primary = accentColor,
         onPrimary = Color(0xFF082F49),
         surface = Color(0xFF0F172A),
         onSurface = Color(0xFFF8FAFC),
         background = Color(0xFF020617),
         onBackground = Color(0xFFF8FAFC),
     )
-
-    val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
 
     MaterialTheme(colorScheme = tvColors) {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -117,6 +120,7 @@ fun TvAppShell(
                         playbackState = libraryState.playbackState,
                         epgPrograms = programs,
                         isRecording = libraryState.activeRecordingId != null,
+                        autoFrameRateEnabled = libraryState.appPreferences.autoFrameRateEnabled,
                         onZapPrevious = libraryViewModel::zapPrevious,
                         onZapNext = libraryViewModel::zapNext,
                         onTogglePlayPause = libraryViewModel::togglePlayPause,
@@ -147,6 +151,10 @@ fun TvAppShell(
                     onToggleGroupLocked = libraryViewModel::toggleGroupLocked,
                     onExportBackup = libraryViewModel::exportBackup,
                     onRestoreBackup = libraryViewModel::restoreBackup,
+                    onSelectTheme = libraryViewModel::setAccentTheme,
+                    onToggleAutoFrameRate = libraryViewModel::toggleAutoFrameRate,
+                    onCheckForUpdates = libraryViewModel::checkForUpdates,
+                    onInstallUpdate = libraryViewModel::installAvailableUpdate,
                     onAddPlaylist = libraryViewModel::addAndSyncPlaylist,
                     onSyncPlaylist = libraryViewModel::syncPlaylist,
                     onTogglePlaylist = libraryViewModel::togglePlaylist,
@@ -239,6 +247,10 @@ private fun TvMainContent(
     onToggleGroupLocked: (String) -> Unit,
     onExportBackup: () -> Unit,
     onRestoreBackup: (String) -> Unit,
+    onSelectTheme: (AccentTheme) -> Unit,
+    onToggleAutoFrameRate: (Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit,
     onAddPlaylist: (String, PlaylistType, String, String?, String?, String?, String?) -> Unit,
     onSyncPlaylist: (Long) -> Unit,
     onTogglePlaylist: (Long, Boolean) -> Unit,
@@ -419,6 +431,10 @@ private fun TvMainContent(
                         onToggleGroupLocked = onToggleGroupLocked,
                         onExportBackup = onExportBackup,
                         onRestoreBackup = onRestoreBackup,
+                        onSelectTheme = onSelectTheme,
+                        onToggleAutoFrameRate = onToggleAutoFrameRate,
+                        onCheckForUpdates = onCheckForUpdates,
+                        onInstallUpdate = onInstallUpdate,
                     )
                 }
             }
@@ -706,6 +722,10 @@ private fun TvSettingsPane(
     onToggleGroupLocked: (String) -> Unit,
     onExportBackup: () -> Unit,
     onRestoreBackup: (String) -> Unit,
+    onSelectTheme: (AccentTheme) -> Unit,
+    onToggleAutoFrameRate: (Boolean) -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit,
 ) {
     var pinInput by remember { mutableStateOf("") }
     var restoreInput by remember { mutableStateOf("") }
@@ -713,7 +733,50 @@ private fun TvSettingsPane(
     LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
             state.statusMessage?.let { msg ->
-                Text(text = msg, color = Color(0xFF38BDF8), style = MaterialTheme.typography.bodyMedium)
+                Text(text = msg, color = Color(state.appPreferences.accentTheme.primaryArgb), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        item {
+            Text(
+                text = "Appearance & Display",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFF8FAFC),
+            )
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(AccentTheme.entries, key = { it.name }) { theme ->
+                    Button(onClick = { onSelectTheme(theme) }) {
+                        Text(
+                            text = if (state.appPreferences.accentTheme == theme) "✓ ${theme.label}" else theme.label,
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Button(onClick = { onToggleAutoFrameRate(!state.appPreferences.autoFrameRateEnabled) }) {
+                Text(
+                    if (state.appPreferences.autoFrameRateEnabled) {
+                        "Auto Frame Rate (AFR): ON"
+                    } else {
+                        "Auto Frame Rate (AFR): OFF"
+                    },
+                )
+            }
+        }
+        item {
+            Text(
+                text = "App Updates (GitHub Releases)",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFF8FAFC),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onCheckForUpdates) { Text("Check for Updates") }
+                if (state.updateInfo?.isUpdateAvailable == true && state.updateInfo.apkDownloadUrl != null) {
+                    Button(onClick = onInstallUpdate) {
+                        Text("Download & Install v${state.updateInfo.latestVersion}")
+                    }
+                }
             }
         }
         item {
@@ -781,7 +844,7 @@ private fun TvSettingsPane(
         }
         item {
             Text(
-                text = "OFE TV v0.3.0 • Licensed under GNU GPL v3.0.\n" +
+                text = "OFE TV v${AppUpdateChecker.CURRENT_APP_VERSION} • Licensed under GNU GPL v3.0.\n" +
                     "Media player only — no content or playlists are included.\n" +
                     "Cached EPG programs: ${state.epgProgramCount}",
                 style = MaterialTheme.typography.bodyMedium,

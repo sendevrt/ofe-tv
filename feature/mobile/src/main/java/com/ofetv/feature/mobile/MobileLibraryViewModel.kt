@@ -11,9 +11,12 @@ import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.preferences.AppPreferences
 import com.ofetv.core.data.preferences.UserPreferencesRepository
 import com.ofetv.core.data.repository.PlaylistRepository
+import com.ofetv.core.data.update.AppUpdateChecker
+import com.ofetv.core.data.update.UpdateInfo
 import com.ofetv.core.epg.MediaSyncCoordinator
 import com.ofetv.core.player.DvrRecordingManager
 import com.ofetv.core.player.OfePlayerController
@@ -46,6 +49,7 @@ data class MobileLibraryUiState(
     val recordings: List<RecordingEntity> = emptyList(),
     val activeRecordingId: Long? = null,
     val appPreferences: AppPreferences = AppPreferences(),
+    val updateInfo: UpdateInfo? = null,
     val activeChannel: Channel? = null,
     val playbackState: PlaybackUiState = PlaybackUiState(),
     val isSyncing: Boolean = false,
@@ -80,6 +84,7 @@ class MobileLibraryViewModel @Inject constructor(
     private val dvrRecordingManager: DvrRecordingManager,
     private val preferencesRepository: UserPreferencesRepository,
     private val backupRestoreManager: BackupRestoreManager,
+    private val updateChecker: AppUpdateChecker,
     playerFactory: PlayerFactory,
     epgDao: EpgDao,
 ) : ViewModel() {
@@ -95,6 +100,7 @@ class MobileLibraryViewModel @Inject constructor(
     private val searchQuery = MutableStateFlow("")
     private val activeChannel = MutableStateFlow<Channel?>(null)
     private val activeRecordingId = MutableStateFlow<Long?>(null)
+    private val updateInfo = MutableStateFlow<UpdateInfo?>(null)
 
     private val nowMs = System.currentTimeMillis()
     private val epgWindowFlow = playlistRepository.observeEpgWindow(
@@ -137,8 +143,8 @@ class MobileLibraryViewModel @Inject constructor(
         epgAndSearchFlow,
         dvrAndPrefsFlow,
         combine(activeChannel, playerController.state) { ch, pb -> ch to pb },
-        combine(syncing, statusMessage) { s, m -> s to m },
-    ) { catalog, epgSearch, (recs, recId, prefs), (active, playback), (isSyncing, status) ->
+        combine(syncing, statusMessage, updateInfo) { s, m, u -> Triple(s, m, u) },
+    ) { catalog, epgSearch, (recs, recId, prefs), (active, playback), (isSyncing, status, update) ->
         MobileLibraryUiState(
             playlists = catalog.playlists,
             liveChannels = catalog.live,
@@ -153,6 +159,7 @@ class MobileLibraryViewModel @Inject constructor(
             recordings = recs,
             activeRecordingId = recId,
             appPreferences = prefs,
+            updateInfo = update,
             activeChannel = active,
             playbackState = playback,
             isSyncing = isSyncing,
@@ -239,6 +246,35 @@ class MobileLibraryViewModel @Inject constructor(
             runCatching { backupRestoreManager.exportJson() }
                 .onSuccess { statusMessage.value = "Exported backup (${it.length} chars)." }
                 .onFailure { statusMessage.value = "Export failed: ${it.message}" }
+        }
+    }
+
+    fun setAccentTheme(theme: AccentTheme) {
+        viewModelScope.launch { preferencesRepository.setAccentTheme(theme) }
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            statusMessage.value = "Checking GitHub Releases..."
+            runCatching { updateChecker.checkForUpdate() }
+                .onSuccess { info ->
+                    updateInfo.value = info
+                    statusMessage.value = if (info.isUpdateAvailable) {
+                        "Update v${info.latestVersion} available."
+                    } else {
+                        "Up to date (v${AppUpdateChecker.CURRENT_APP_VERSION})."
+                    }
+                }
+                .onFailure { statusMessage.value = "Update check failed: ${it.message}" }
+        }
+    }
+
+    fun installAvailableUpdate() {
+        val url = updateInfo.value?.apkDownloadUrl ?: return
+        viewModelScope.launch {
+            statusMessage.value = "Downloading APK..."
+            runCatching { updateChecker.downloadAndPromptInstall(url) }
+                .onFailure { statusMessage.value = "Download failed: ${it.message}" }
         }
     }
 

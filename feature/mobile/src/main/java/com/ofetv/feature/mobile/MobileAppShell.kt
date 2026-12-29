@@ -61,6 +61,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.preferences.AccentTheme
+import com.ofetv.core.data.update.AppUpdateChecker
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -79,16 +81,17 @@ fun MobileAppShell(
     onAcceptDisclaimer: () -> Unit,
     libraryViewModel: MobileLibraryViewModel = hiltViewModel(),
 ) {
+    val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
+    val accentColor = Color(libraryState.appPreferences.accentTheme.primaryArgb)
+
     val colorScheme = darkColorScheme(
-        primary = Color(0xFF38BDF8),
+        primary = accentColor,
         onPrimary = Color(0xFF082F49),
         background = Color(0xFF020617),
         surface = Color(0xFF0F172A),
         onBackground = Color(0xFFF8FAFC),
         onSurface = Color(0xFFF8FAFC),
     )
-
-    val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
 
     MaterialTheme(colorScheme = colorScheme) {
         Surface(
@@ -128,6 +131,11 @@ fun MobileAppShell(
                     onSyncPlaylist = libraryViewModel::syncPlaylist,
                     onTogglePlaylist = libraryViewModel::togglePlaylist,
                     onDeletePlaylist = libraryViewModel::deletePlaylist,
+                    onSelectTheme = libraryViewModel::setAccentTheme,
+                    onToggleParental = libraryViewModel::toggleParentalControl,
+                    onExportBackup = libraryViewModel::exportBackup,
+                    onCheckForUpdates = libraryViewModel::checkForUpdates,
+                    onInstallUpdate = libraryViewModel::installAvailableUpdate,
                 )
             }
         }
@@ -195,6 +203,11 @@ private fun MobileMainContent(
     onSyncPlaylist: (Long) -> Unit,
     onTogglePlaylist: (Long, Boolean) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
+    onSelectTheme: (AccentTheme) -> Unit,
+    onToggleParental: (Boolean) -> Unit,
+    onExportBackup: () -> Unit,
+    onCheckForUpdates: () -> Unit,
+    onInstallUpdate: () -> Unit,
 ) {
     var selectedTab by remember { mutableStateOf(MobileTab.LIVE_TV) }
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
@@ -403,13 +416,59 @@ private fun MobileMainContent(
                     }
                 }
                 MobileTab.SETTINGS -> {
-                    Text(
-                        text = "OFE TV v0.2.0 • GNU GPL v3.0.\n" +
-                            "Media player only — no content or playlists are included.\n" +
-                            "Cached EPG programs: ${state.epgProgramCount}",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color(0xFF94A3B8),
-                    )
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item {
+                            state.statusMessage?.let { msg ->
+                                Text(text = msg, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        item {
+                            Text("Accent Theme", fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(AccentTheme.entries, key = { it.name }) { theme ->
+                                    FilterChip(
+                                        selected = state.appPreferences.accentTheme == theme,
+                                        onClick = { onSelectTheme(theme) },
+                                        label = { Text(theme.label) },
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text("Parental Controls")
+                                Switch(
+                                    checked = state.appPreferences.parentalControlEnabled,
+                                    onCheckedChange = onToggleParental,
+                                )
+                            }
+                        }
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = onExportBackup) { Text("Export Backup") }
+                                Button(onClick = onCheckForUpdates) { Text("Check Updates") }
+                            }
+                            if (state.updateInfo?.isUpdateAvailable == true && state.updateInfo.apkDownloadUrl != null) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(onClick = onInstallUpdate, modifier = Modifier.fillMaxWidth()) {
+                                    Text("Install v${state.updateInfo.latestVersion}")
+                                }
+                            }
+                        }
+                        item {
+                            Text(
+                                text = "OFE TV v${AppUpdateChecker.CURRENT_APP_VERSION} • GNU GPL v3.0.\n" +
+                                    "Media player only — no content or playlists are included.\n" +
+                                    "Cached EPG programs: ${state.epgProgramCount} • Recordings: ${state.recordings.size}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color(0xFF94A3B8),
+                            )
+                        }
+                    }
                 }
             }
         }

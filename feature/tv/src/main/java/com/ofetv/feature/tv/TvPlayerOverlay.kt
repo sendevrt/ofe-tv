@@ -1,5 +1,6 @@
 package com.ofetv.feature.tv
 
+import android.app.Activity
 import android.view.KeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
@@ -54,6 +57,7 @@ import androidx.tv.material3.Text
 import coil.compose.AsyncImage
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
+import com.ofetv.core.player.AutoFrameRateController
 import com.ofetv.core.player.OfeVideoSurface
 import com.ofetv.core.player.PlaybackUiState
 import com.ofetv.core.player.TrackOption
@@ -70,6 +74,7 @@ fun TvPlayerOverlay(
     playbackState: PlaybackUiState,
     epgPrograms: List<EpgProgram>,
     isRecording: Boolean,
+    autoFrameRateEnabled: Boolean,
     onZapPrevious: () -> Unit,
     onZapNext: () -> Unit,
     onTogglePlayPause: () -> Unit,
@@ -86,6 +91,21 @@ fun TvPlayerOverlay(
 ) {
     var showOverlay by remember { mutableStateOf(true) }
     var showTrackPanel by remember { mutableStateOf<String?>(null) }
+    val activity = LocalContext.current as? Activity
+
+    LaunchedEffect(playbackState.videoFrameRate, autoFrameRateEnabled) {
+        if (autoFrameRateEnabled && activity != null && playbackState.videoFrameRate > 0f) {
+            AutoFrameRateController.matchFrameRate(activity, playbackState.videoFrameRate)
+        }
+    }
+
+    DisposableEffect(activity) {
+        onDispose {
+            if (activity != null) {
+                AutoFrameRateController.restoreDefaultFrameRate(activity)
+            }
+        }
+    }
 
     LaunchedEffect(channel.id, showOverlay, showTrackPanel) {
         if (showOverlay && showTrackPanel == null) {

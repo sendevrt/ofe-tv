@@ -11,9 +11,12 @@ import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.preferences.AppPreferences
 import com.ofetv.core.data.preferences.UserPreferencesRepository
 import com.ofetv.core.data.repository.PlaylistRepository
+import com.ofetv.core.data.update.AppUpdateChecker
+import com.ofetv.core.data.update.UpdateInfo
 import com.ofetv.core.epg.MediaSyncCoordinator
 import com.ofetv.core.player.CatchupUrlResolver
 import com.ofetv.core.player.DvrRecordingManager
@@ -54,6 +57,7 @@ data class TvLibraryUiState(
     val isMultiviewOpen: Boolean = false,
     val appPreferences: AppPreferences = AppPreferences(),
     val backupJsonPreview: String? = null,
+    val updateInfo: UpdateInfo? = null,
     val isSyncing: Boolean = false,
     val statusMessage: String? = null,
 ) {
@@ -85,6 +89,7 @@ class TvLibraryViewModel @Inject constructor(
     private val dvrRecordingManager: DvrRecordingManager,
     private val preferencesRepository: UserPreferencesRepository,
     private val backupRestoreManager: BackupRestoreManager,
+    private val updateChecker: AppUpdateChecker,
     playerFactory: PlayerFactory,
     epgDao: EpgDao,
 ) : ViewModel() {
@@ -103,6 +108,7 @@ class TvLibraryViewModel @Inject constructor(
     private val activeRecordingId = MutableStateFlow<Long?>(null)
     private val isMultiviewOpen = MutableStateFlow(false)
     private val backupJsonPreview = MutableStateFlow<String?>(null)
+    private val updateInfo = MutableStateFlow<UpdateInfo?>(null)
 
     private val nowMs = System.currentTimeMillis()
     private val epgWindowFlow = playlistRepository.observeEpgWindow(
@@ -144,13 +150,17 @@ class TvLibraryViewModel @Inject constructor(
         AdvancedSnapshot(recordings, recId, mvState, mvOpen, prefs)
     }
 
+    private val miscFlow = combine(syncing, statusMessage, backupJsonPreview, updateInfo) { s, m, b, u ->
+        MiscSnapshot(s, m, b, u)
+    }
+
     val uiState: StateFlow<TvLibraryUiState> = combine(
         catalogFlow,
         epgAndSearchFlow,
         advancedFlow,
         combine(activeChannel, playerController.state) { ch, pb -> ch to pb },
-        combine(syncing, statusMessage, backupJsonPreview) { s, m, b -> Triple(s, m, b) },
-    ) { catalog, epgSearch, adv, (active, playback), (isSyncing, status, backupJson) ->
+        miscFlow,
+    ) { catalog, epgSearch, adv, (active, playback), misc ->
         TvLibraryUiState(
             playlists = catalog.playlists,
             liveChannels = catalog.live,
@@ -169,9 +179,10 @@ class TvLibraryViewModel @Inject constructor(
             multiviewState = adv.multiviewState,
             isMultiviewOpen = adv.isMultiviewOpen,
             appPreferences = adv.preferences,
-            backupJsonPreview = backupJson,
-            isSyncing = isSyncing,
-            statusMessage = status,
+            backupJsonPreview = misc.backupJson,
+            updateInfo = misc.updateInfo,
+            isSyncing = misc.isSyncing,
+            statusMessage = misc.statusMessage,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -364,6 +375,40 @@ class TvLibraryViewModel @Inject constructor(
         }
     }
 
+    fun setAccentTheme(theme: AccentTheme) {
+        viewModelScope.launch { preferencesRepository.setAccentTheme(theme) }
+    }
+
+    fun toggleAutoFrameRate(enabled: Boolean) {
+        viewModelScope.launch { preferencesRepository.setAutoFrameRateEnabled(enabled) }
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            statusMessage.value = "Checking GitHub Releases for updates..."
+            runCatching { updateChecker.checkForUpdate() }
+                .onSuccess { info ->
+                    updateInfo.value = info
+                    statusMessage.value = if (info.isUpdateAvailable) {
+                        "Update v${info.latestVersion} is available."
+                    } else {
+                        "You are on the latest version (v${AppUpdateChecker.CURRENT_APP_VERSION})."
+                    }
+                }
+                .onFailure { statusMessage.value = "Update check failed: ${it.message}" }
+        }
+    }
+
+    fun installAvailableUpdate() {
+        val url = updateInfo.value?.apkDownloadUrl ?: return
+        viewModelScope.launch {
+            statusMessage.value = "Downloading APK update..."
+            runCatching { updateChecker.downloadAndPromptInstall(url) }
+                .onSuccess { statusMessage.value = "Launching Android package installer..." }
+                .onFailure { statusMessage.value = "Download failed: ${it.message}" }
+        }
+    }
+
     fun addAndSyncPlaylist(
         name: String,
         type: PlaylistType,
@@ -458,5 +503,12 @@ class TvLibraryViewModel @Inject constructor(
         val multiviewState: MultiviewUiState,
         val isMultiviewOpen: Boolean,
         val preferences: AppPreferences,
+    )
+
+    private data class MiscSnapshot(
+        val isSyncing: Boolean,
+        val statusMessage: String?,
+        val backupJson: String?,
+        val updateInfo: UpdateInfo?,
     )
 }
