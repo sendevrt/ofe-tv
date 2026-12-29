@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,6 +7,17 @@ plugins {
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
+
+val localKeystoreProps = Properties().apply {
+    val propsFile = rootProject.file("keystore.properties")
+    if (propsFile.exists()) {
+        propsFile.inputStream().use { load(it) }
+    }
+}
+
+fun signingProp(envKey: String, propKey: String): String? =
+    System.getenv(envKey)?.takeIf { it.isNotBlank() }
+        ?: localKeystoreProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
 
 android {
     namespace = "com.ofetv.app"
@@ -14,20 +27,23 @@ android {
         applicationId = "com.ofetv.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.4.0"
+        versionCode = 100
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("OFE_TV_KEYSTORE_PATH")
+            val keystorePath = signingProp("OFE_TV_KEYSTORE_PATH", "storeFile")
             if (!keystorePath.isNullOrBlank()) {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("OFE_TV_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("OFE_TV_KEY_ALIAS")
-                keyPassword = System.getenv("OFE_TV_KEY_PASSWORD")
+                val resolved = file(keystorePath).let { if (it.exists()) it else rootProject.file(keystorePath) }
+                if (resolved.exists()) {
+                    storeFile = resolved
+                    storePassword = signingProp("OFE_TV_KEYSTORE_PASSWORD", "storePassword")
+                    keyAlias = signingProp("OFE_TV_KEY_ALIAS", "keyAlias")
+                    keyPassword = signingProp("OFE_TV_KEY_PASSWORD", "keyPassword")
+                }
             }
         }
     }
@@ -40,9 +56,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val keystorePath = System.getenv("OFE_TV_KEYSTORE_PATH")
-            if (!keystorePath.isNullOrBlank()) {
-                signingConfig = signingConfigs.getByName("release")
+            val releaseSigning = signingConfigs.getByName("release")
+            if (releaseSigning.storeFile != null) {
+                signingConfig = releaseSigning
             }
         }
         debug {
@@ -70,6 +86,7 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/DEPENDENCIES"
             excludes += "/META-INF/INDEX.LIST"
+            excludes += "/META-INF/versions/9/OSGI-INF/MANIFEST.MF"
         }
     }
 }

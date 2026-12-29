@@ -1,0 +1,50 @@
+# Release Signing & Distribution Guide
+
+OFE TV supports both **local release signing** (via a gitignored `keystore.properties` file) and **automated GitHub Actions releases** (via repository secrets).
+
+> [!CAUTION]
+> Never commit `*.jks`, `*.keystore`, or `keystore.properties` to Git. All three are listed in `.gitignore`. Keep a secure offline backup of your release keystore — Android requires the same signing key to install upgrades over an existing version.
+
+---
+
+## 1. Local Release Signing
+
+Create a `keystore.properties` file in the repository root (already gitignored):
+
+```properties
+storeFile=ofe-tv-release.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=ofe-tv-release
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+Then build the signed, R8-minified release APK:
+
+```bash
+./gradlew assembleRelease
+```
+
+Output: `app/build/outputs/apk/release/app-release.apk`
+
+---
+
+## 2. Automated GitHub Releases Signing
+
+To have GitHub Actions automatically sign and publish `ofe-tv-vX.Y.Z.apk` + `SHA256SUMS.txt` whenever you push a `v*` tag:
+
+1. Base64-encode your local keystore (macOS):
+   ```bash
+   base64 -i ofe-tv-release.jks | pbcopy
+   ```
+2. In your GitHub repository, go to **Settings → Secrets and variables → Actions** and add these 4 repository secrets:
+   - `OFE_TV_KEYSTORE_BASE64` — the base64 output copied above
+   - `OFE_TV_KEYSTORE_PASSWORD` — your keystore password
+   - `OFE_TV_KEY_ALIAS` — e.g. `ofe-tv-release`
+   - `OFE_TV_KEY_PASSWORD` — your key password
+3. Push a version tag to cut a release:
+   ```bash
+   git tag -a v1.0.0 -m "OFE TV v1.0.0"
+   git push origin v1.0.0
+   ```
+
+The in-app updater (**Settings → App Updates**) automatically checks `https://api.github.com/repos/sendevrt/ofe-tv/releases/latest` and downloads the attached `.apk`.
