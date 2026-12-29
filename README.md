@@ -12,6 +12,7 @@ A native Kotlin Android IPTV & live media player designed for **Android TV, Goog
 - **Google TV & Chromecast:** Chromecast with Google TV (HD & 4K), Google TV Streamer, and Google TV smart TVs (native D-Pad / remote UI with 320×180 banner).
 - **Android TV & Set-Top Boxes:** Nvidia Shield TV, ONN 4K boxes, Mi Box, Fire TV (sideloaded), and Android TV 7.0+ devices (`minSdk 24`).
 - **Android Phones & Tablets:** Touch-optimized Material 3 interface with swipe gestures (brightness & volume), Picture-in-Picture, and **Google Cast sender** support for classic Chromecast receivers.
+- **macOS & Windows Desktop:** Native Compose Multiplatform desktop app (`:desktop`) with embedded VLC (`vlcj`) playback, Multiview, EPG, Catch-up, and local DVR, distributed as unsigned `.dmg` (macOS) and `.msi` (Windows) installers.
 
 ---
 
@@ -42,6 +43,10 @@ A native Kotlin Android IPTV & live media player designed for **Android TV, Goog
 1. Download the latest `.apk` from **GitHub Releases** (and verify against `SHA256SUMS.txt`).
 2. Allow **Install unknown apps** for your browser or file manager (or Downloader app on Android TV / Fire TV).
 3. Tap the APK to install. Future updates can be installed directly from **Settings → App Updates**.
+
+### Option 3: macOS & Windows Desktop (Unsigned Installers)
+- **macOS (`.dmg`):** Download `ofe-tv-vX.Y.Z-macos.dmg` from GitHub Releases, drag **OFE TV** to Applications. On first launch, approve under **System Settings → Privacy & Security → Open Anyway**. *(Install free [VLC](https://www.videolan.org/vlc/) for embedded playback.)*
+- **Windows (`.msi`):** Download `ofe-tv-vX.Y.Z-windows.msi` from GitHub Releases. If Windows SmartScreen appears, click **More info → Run anyway**.
 
 ---
 

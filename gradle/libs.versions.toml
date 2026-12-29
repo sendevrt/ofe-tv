@@ -1,6 +1,7 @@
 [versions]
 agp = "8.9.1"
 kotlin = "2.1.10"
+composeMultiplatform = "1.7.3"
 ksp = "2.1.10-1.0.31"
 hilt = "2.55"
 hiltAndroidx = "1.2.0"
@@ -24,6 +25,7 @@ smbj = "0.13.0"
 okhttp = "4.12.0"
 coil = "2.7.0"
 posthog = "3.11.1"
+vlcj = "4.8.3"
 
 junit = "4.13.2"
 androidxTestExtJunit = "1.2.1"
@@ -77,6 +79,7 @@ smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 posthog-android = { group = "com.posthog", name = "posthog-android", version.ref = "posthog" }
+vlcj = { group = "uk.co.caprica", name = "vlcj", version.ref = "vlcj" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxTestExtJunit" }
@@ -87,6 +90,8 @@ android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
