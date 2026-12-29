@@ -1,0 +1,45 @@
+OFE TV (ofe-tv)
+Copyright (C) 2026 OFE TV Contributors
+
+This project is licensed under the GNU General Public License v3.0 (GPL-3.0).
+See the LICENSE file for the full license text and DISCLAIMER.md for legal notices.
+
+================================================================================
+Third-Party Open-Source Software Notices
+================================================================================
+
+OFE TV incorporates or depends on the following open-source libraries, each
+governed by its respective license:
+
+- Kotlin Standard Library & Kotlinx Coroutines
+  Copyright JetBrains s.r.o. and Kotlin Programming Language contributors
+  License: Apache License 2.0
+
+- AndroidX Libraries (Core, Lifecycle, Activity, Navigation, Room, DataStore,
+  WorkManager, Compose, Compose for TV)
+  Copyright The Android Open Source Project
+  License: Apache License 2.0
+
+- AndroidX Media3 (ExoPlayer, HLS, DASH, RTSP, Session, UI, Cast)
+  Copyright The Android Open Source Project
+  License: Apache License 2.0
+
+- Dagger / Hilt
+  Copyright The Dagger Authors
+  License: Apache License 2.0
+
+- OkHttp
+  Copyright Square, Inc.
+  License: Apache License 2.0
+
+- Coil (Coroutine Image Loader)
+  Copyright Coil Contributors
+  License: Apache License 2.0
+
+- Material Components / Material 3
+  Copyright Google LLC
+  License: Apache License 2.0
+
+All trademarks, service marks, and product names referenced in compatibility
+notes (such as Android, Android TV, Google TV, and Chromecast) are the property
+of their respective owners.

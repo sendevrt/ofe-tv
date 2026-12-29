@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+
+    <!-- Dark slate background for Android TV / Google TV launcher banner -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M0,0h320v180h-320z" />
+
+    <!-- Subtle top accent bar -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M0,0h320v8h-320z" />
+
+    <!-- Stylized TV screen icon -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M96,46h128c8.8,0 16,7.2 16,16v60c0,8.8 -7.2,16 -16,16h-128c-8.8,0 -16,-7.2 -16,-16v-60c0,-8.8 7.2,-16 16,-16z" />
+    <path
+        android:fillColor="#020617"
+        android:pathData="M104,56h112c4.4,0 8,3.6 8,8v44c0,4.4 -3.6,8 -8,8h-112c-4.4,0 -8,-3.6 -8,-8v-44c0,-4.4 3.6,-8 8,-8z" />
+
+    <!-- Play triangle inside screen -->
+    <path
+        android:fillColor="#38BDF8"
+        android:pathData="M148,70l32,18l-32,18z" />
+
+    <!-- TV stand -->
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M132,144h56v6h-56z" />
+</vector>
