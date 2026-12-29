@@ -21,6 +21,17 @@ enum class AccentTheme(val label: String, val primaryArgb: Long) {
     AMBER("Amber", 0xFFFBBF24),
 }
 
+data class SmbConfig(
+    val enabled: Boolean = false,
+    val host: String = "",
+    val shareName: String = "",
+    val folderPath: String = "OfeTvRecordings",
+    val username: String = "",
+    val password: String = "",
+) {
+    fun isConfigured(): Boolean = host.isNotBlank() && shareName.isNotBlank()
+}
+
 data class AppPreferences(
     val disclaimerAccepted: Boolean = false,
     val parentalControlEnabled: Boolean = false,
@@ -28,6 +39,8 @@ data class AppPreferences(
     val lockedGroups: Set<String> = emptySet(),
     val accentTheme: AccentTheme = AccentTheme.OCEAN_BLUE,
     val autoFrameRateEnabled: Boolean = true,
+    val smbConfig: SmbConfig = SmbConfig(),
+    val tmdbApiKey: String = "",
 )
 
 @Singleton
@@ -41,6 +54,13 @@ class UserPreferencesRepository @Inject constructor(
         val LOCKED_GROUPS = stringSetPreferencesKey("locked_groups")
         val ACCENT_THEME = stringPreferencesKey("accent_theme")
         val AUTO_FRAME_RATE = booleanPreferencesKey("auto_frame_rate_enabled")
+        val SMB_ENABLED = booleanPreferencesKey("smb_enabled")
+        val SMB_HOST = stringPreferencesKey("smb_host")
+        val SMB_SHARE = stringPreferencesKey("smb_share")
+        val SMB_FOLDER = stringPreferencesKey("smb_folder")
+        val SMB_USER = stringPreferencesKey("smb_user")
+        val SMB_PASS = stringPreferencesKey("smb_pass")
+        val TMDB_API_KEY = stringPreferencesKey("tmdb_api_key")
     }
 
     val preferences: Flow<AppPreferences> = dataStore.data.map { prefs ->
@@ -53,6 +73,15 @@ class UserPreferencesRepository @Inject constructor(
             lockedGroups = prefs[Keys.LOCKED_GROUPS] ?: emptySet(),
             accentTheme = theme,
             autoFrameRateEnabled = prefs[Keys.AUTO_FRAME_RATE] ?: true,
+            smbConfig = SmbConfig(
+                enabled = prefs[Keys.SMB_ENABLED] ?: false,
+                host = prefs[Keys.SMB_HOST].orEmpty(),
+                shareName = prefs[Keys.SMB_SHARE].orEmpty(),
+                folderPath = prefs[Keys.SMB_FOLDER] ?: "OfeTvRecordings",
+                username = prefs[Keys.SMB_USER].orEmpty(),
+                password = prefs[Keys.SMB_PASS].orEmpty(),
+            ),
+            tmdbApiKey = prefs[Keys.TMDB_API_KEY].orEmpty(),
         )
     }
 
@@ -106,6 +135,23 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setAutoFrameRateEnabled(enabled: Boolean) {
         dataStore.edit { prefs ->
             prefs[Keys.AUTO_FRAME_RATE] = enabled
+        }
+    }
+
+    suspend fun saveSmbConfig(config: SmbConfig) {
+        dataStore.edit { prefs ->
+            prefs[Keys.SMB_ENABLED] = config.enabled
+            prefs[Keys.SMB_HOST] = config.host.trim()
+            prefs[Keys.SMB_SHARE] = config.shareName.trim()
+            prefs[Keys.SMB_FOLDER] = config.folderPath.trim().ifEmpty { "OfeTvRecordings" }
+            prefs[Keys.SMB_USER] = config.username.trim()
+            prefs[Keys.SMB_PASS] = config.password
+        }
+    }
+
+    suspend fun setTmdbApiKey(apiKey: String) {
+        dataStore.edit { prefs ->
+            prefs[Keys.TMDB_API_KEY] = apiKey.trim()
         }
     }
 

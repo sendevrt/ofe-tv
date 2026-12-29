@@ -37,6 +37,7 @@ fun TvEpgGrid(
     epgByChannel: Map<String, List<EpgProgram>>,
     onSelectChannel: (Channel) -> Unit,
     onPlayCatchup: (Channel, EpgProgram) -> Unit,
+    onScheduleRecording: (Channel, EpgProgram) -> Unit,
 ) {
     if (channels.isEmpty()) {
         Text(
@@ -100,19 +101,25 @@ fun TvEpgGrid(
                         items(programs.take(8), key = { "${it.epgChannelId}_${it.startEpochMs}" }) { program ->
                             val isNow = now in program.startEpochMs..program.endEpochMs
                             val isCatchup = CatchupUrlResolver.canPlayCatchup(channel, program, now)
+                            val isFuture = program.startEpochMs > now
                             Button(
                                 onClick = {
-                                    if (isCatchup) {
-                                        onPlayCatchup(channel, program)
-                                    } else {
-                                        onSelectChannel(channel)
+                                    when {
+                                        isCatchup -> onPlayCatchup(channel, program)
+                                        isFuture -> onScheduleRecording(channel, program)
+                                        else -> onSelectChannel(channel)
                                     }
                                 },
                                 modifier = Modifier.width(240.dp),
                             ) {
                                 Column(modifier = Modifier.fillMaxWidth()) {
+                                    val prefix = when {
+                                        isCatchup -> "↺ "
+                                        isFuture -> "⏰ "
+                                        else -> ""
+                                    }
                                     Text(
-                                        text = if (isCatchup) "↺ ${program.title}" else program.title,
+                                        text = "$prefix${program.title}",
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         fontWeight = if (isNow) FontWeight.Bold else FontWeight.Medium,

@@ -63,6 +63,7 @@ import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.PlaylistType
 import com.ofetv.core.data.preferences.AccentTheme
+import com.ofetv.core.data.preferences.SmbConfig
 import com.ofetv.core.data.update.AppUpdateChecker
 
 private enum class TvSection(val label: String, val icon: ImageVector) {
@@ -142,6 +143,7 @@ fun TvAppShell(
                     onSearchQueryChange = libraryViewModel::updateSearchQuery,
                     onPlayChannel = libraryViewModel::playChannel,
                     onPlayCatchup = libraryViewModel::playCatchup,
+                    onScheduleRecording = libraryViewModel::scheduleProgramRecording,
                     onOpenMultiview = { libraryViewModel.openMultiview() },
                     onPlayRecording = libraryViewModel::playRecording,
                     onStopRecording = libraryViewModel::stopRecording,
@@ -155,6 +157,9 @@ fun TvAppShell(
                     onToggleAutoFrameRate = libraryViewModel::toggleAutoFrameRate,
                     onCheckForUpdates = libraryViewModel::checkForUpdates,
                     onInstallUpdate = libraryViewModel::installAvailableUpdate,
+                    onSaveSmbConfig = libraryViewModel::saveSmbConfig,
+                    onTestSmbConfig = libraryViewModel::testSmbConnection,
+                    onSaveTmdbKey = libraryViewModel::saveTmdbApiKey,
                     onAddPlaylist = libraryViewModel::addAndSyncPlaylist,
                     onSyncPlaylist = libraryViewModel::syncPlaylist,
                     onTogglePlaylist = libraryViewModel::togglePlaylist,
@@ -238,6 +243,7 @@ private fun TvMainContent(
     onSearchQueryChange: (String) -> Unit,
     onPlayChannel: (Channel) -> Unit,
     onPlayCatchup: (Channel, EpgProgram) -> Unit,
+    onScheduleRecording: (Channel, EpgProgram) -> Unit,
     onOpenMultiview: () -> Unit,
     onPlayRecording: (RecordingEntity) -> Unit,
     onStopRecording: (Long) -> Unit,
@@ -251,6 +257,9 @@ private fun TvMainContent(
     onToggleAutoFrameRate: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onInstallUpdate: () -> Unit,
+    onSaveSmbConfig: (SmbConfig) -> Unit,
+    onTestSmbConfig: (SmbConfig) -> Unit,
+    onSaveTmdbKey: (String) -> Unit,
     onAddPlaylist: (String, PlaylistType, String, String?, String?, String?, String?) -> Unit,
     onSyncPlaylist: (Long) -> Unit,
     onTogglePlaylist: (Long, Boolean) -> Unit,
@@ -323,6 +332,7 @@ private fun TvMainContent(
                         epgByChannel = state.epgByChannel,
                         onSelectChannel = onPlayChannel,
                         onPlayCatchup = onPlayCatchup,
+                        onScheduleRecording = onScheduleRecording,
                     )
                 }
                 TvSection.MULTIVIEW -> {
@@ -435,6 +445,9 @@ private fun TvMainContent(
                         onToggleAutoFrameRate = onToggleAutoFrameRate,
                         onCheckForUpdates = onCheckForUpdates,
                         onInstallUpdate = onInstallUpdate,
+                        onSaveSmbConfig = onSaveSmbConfig,
+                        onTestSmbConfig = onTestSmbConfig,
+                        onSaveTmdbKey = onSaveTmdbKey,
                     )
                 }
             }
@@ -726,9 +739,17 @@ private fun TvSettingsPane(
     onToggleAutoFrameRate: (Boolean) -> Unit,
     onCheckForUpdates: () -> Unit,
     onInstallUpdate: () -> Unit,
+    onSaveSmbConfig: (SmbConfig) -> Unit,
+    onTestSmbConfig: (SmbConfig) -> Unit,
+    onSaveTmdbKey: (String) -> Unit,
 ) {
     var pinInput by remember { mutableStateOf("") }
     var restoreInput by remember { mutableStateOf("") }
+    var smbHost by remember(state.appPreferences.smbConfig) { mutableStateOf(state.appPreferences.smbConfig.host) }
+    var smbShare by remember(state.appPreferences.smbConfig) { mutableStateOf(state.appPreferences.smbConfig.shareName) }
+    var smbUser by remember(state.appPreferences.smbConfig) { mutableStateOf(state.appPreferences.smbConfig.username) }
+    var smbPass by remember(state.appPreferences.smbConfig) { mutableStateOf(state.appPreferences.smbConfig.password) }
+    var tmdbKey by remember(state.appPreferences.tmdbApiKey) { mutableStateOf(state.appPreferences.tmdbApiKey) }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item {
@@ -840,6 +861,75 @@ private fun TvSettingsPane(
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF94A3B8),
                 )
+            }
+        }
+        item {
+            Text(
+                text = "Network DVR Storage (SMB / NAS)",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFF8FAFC),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = smbHost,
+                    onValueChange = { smbHost = it },
+                    label = { Text("NAS IP / Host") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = smbShare,
+                    onValueChange = { smbShare = it },
+                    label = { Text("Share Name") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = smbUser,
+                    onValueChange = { smbUser = it },
+                    label = { Text("Username (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = smbPass,
+                    onValueChange = { smbPass = it },
+                    label = { Text("Password (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val cfg = SmbConfig(
+                    enabled = smbHost.isNotBlank() && smbShare.isNotBlank(),
+                    host = smbHost,
+                    shareName = smbShare,
+                    username = smbUser,
+                    password = smbPass,
+                )
+                Button(onClick = { onSaveSmbConfig(cfg) }) { Text("Save SMB") }
+                Button(onClick = { onTestSmbConfig(cfg) }) { Text("Test SMB") }
+            }
+        }
+        item {
+            Text(
+                text = "VOD Metadata (Optional TMDB Key)",
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFF8FAFC),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = tmdbKey,
+                    onValueChange = { tmdbKey = it },
+                    label = { Text("TMDB API Key") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Button(onClick = { onSaveTmdbKey(tmdbKey) }) { Text("Save Key") }
             }
         }
         item {

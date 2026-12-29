@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Close
@@ -58,6 +59,7 @@ import coil.compose.AsyncImage
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.player.AutoFrameRateController
+import com.ofetv.core.player.ExternalPlayerLauncher
 import com.ofetv.core.player.OfeVideoSurface
 import com.ofetv.core.player.PlaybackUiState
 import com.ofetv.core.player.TrackOption
@@ -327,6 +329,9 @@ fun TvPlayerOverlay(
                             if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                             contentDescription = "Favorite",
                         )
+                    }
+                    Button(onClick = { activity?.let { ExternalPlayerLauncher.launch(it, channel) } }) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "External Player")
                     }
                     Button(onClick = onClose) {
                         Icon(Icons.Default.Close, contentDescription = "Close")

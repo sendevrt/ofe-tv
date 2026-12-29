@@ -19,6 +19,7 @@ import com.ofetv.core.data.update.AppUpdateChecker
 import com.ofetv.core.data.update.UpdateInfo
 import com.ofetv.core.epg.MediaSyncCoordinator
 import com.ofetv.core.player.DvrRecordingManager
+import com.ofetv.core.player.OfeCastController
 import com.ofetv.core.player.OfePlayerController
 import com.ofetv.core.player.PlaybackUiState
 import com.ofetv.core.player.PlayerFactory
@@ -82,6 +83,7 @@ class MobileLibraryViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val syncCoordinator: MediaSyncCoordinator,
     private val dvrRecordingManager: DvrRecordingManager,
+    private val castController: OfeCastController,
     private val preferencesRepository: UserPreferencesRepository,
     private val backupRestoreManager: BackupRestoreManager,
     private val updateChecker: AppUpdateChecker,
@@ -226,6 +228,16 @@ class MobileLibraryViewModel @Inject constructor(
         viewModelScope.launch {
             activeRecordingId.value = dvrRecordingManager.startRecording(channel)
             statusMessage.value = "Recording started for ${channel.name}."
+        }
+    }
+
+    fun castCurrentChannel() {
+        val channel = activeChannel.value ?: return
+        val sent = castController.castChannel(channel)
+        statusMessage.value = if (sent) {
+            "Casting ${channel.name} to Chromecast..."
+        } else {
+            "No active Chromecast session connected."
         }
     }
 

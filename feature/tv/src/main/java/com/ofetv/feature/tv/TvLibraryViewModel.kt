@@ -13,6 +13,7 @@ import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
 import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.preferences.AppPreferences
+import com.ofetv.core.data.preferences.SmbConfig
 import com.ofetv.core.data.preferences.UserPreferencesRepository
 import com.ofetv.core.data.repository.PlaylistRepository
 import com.ofetv.core.data.update.AppUpdateChecker
@@ -20,11 +21,13 @@ import com.ofetv.core.data.update.UpdateInfo
 import com.ofetv.core.epg.MediaSyncCoordinator
 import com.ofetv.core.player.CatchupUrlResolver
 import com.ofetv.core.player.DvrRecordingManager
+import com.ofetv.core.player.DvrScheduler
 import com.ofetv.core.player.MultiviewController
 import com.ofetv.core.player.MultiviewUiState
 import com.ofetv.core.player.OfePlayerController
 import com.ofetv.core.player.PlaybackUiState
 import com.ofetv.core.player.PlayerFactory
+import com.ofetv.core.player.SmbRecordingUploader
 import com.ofetv.core.player.TrackOption
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -87,6 +90,8 @@ class TvLibraryViewModel @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val syncCoordinator: MediaSyncCoordinator,
     private val dvrRecordingManager: DvrRecordingManager,
+    private val dvrScheduler: DvrScheduler,
+    private val smbUploader: SmbRecordingUploader,
     private val preferencesRepository: UserPreferencesRepository,
     private val backupRestoreManager: BackupRestoreManager,
     private val updateChecker: AppUpdateChecker,
@@ -327,6 +332,37 @@ class TvLibraryViewModel @Inject constructor(
     fun deleteRecording(recordingId: Long) {
         viewModelScope.launch {
             dvrRecordingManager.deleteRecording(recordingId)
+        }
+    }
+
+    fun scheduleProgramRecording(channel: Channel, program: EpgProgram) {
+        val delayMs = dvrScheduler.scheduleProgramRecording(channel, program)
+        val mins = delayMs / 60_000L
+        statusMessage.value = "Scheduled recording for \"${program.title}\" (starts in ${mins}m)."
+    }
+
+    fun saveSmbConfig(config: SmbConfig) {
+        viewModelScope.launch {
+            preferencesRepository.saveSmbConfig(config)
+            statusMessage.value = "SMB network recording settings saved."
+        }
+    }
+
+    fun testSmbConnection(config: SmbConfig) {
+        viewModelScope.launch {
+            statusMessage.value = "Testing SMB connection to ${config.host}..."
+            runCatching { smbUploader.testConnection(config) }
+                .onSuccess { ok ->
+                    statusMessage.value = if (ok) "SMB connection succeeded!" else "SMB connection failed."
+                }
+                .onFailure { statusMessage.value = "SMB error: ${it.message}" }
+        }
+    }
+
+    fun saveTmdbApiKey(apiKey: String) {
+        viewModelScope.launch {
+            preferencesRepository.setTmdbApiKey(apiKey)
+            statusMessage.value = "TMDB API key saved."
         }
     }
 

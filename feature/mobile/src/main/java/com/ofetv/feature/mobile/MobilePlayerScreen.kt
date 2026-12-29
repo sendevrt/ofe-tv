@@ -19,8 +19,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FiberManualRecord
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.dp
 import androidx.media3.exoplayer.ExoPlayer
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
+import com.ofetv.core.player.ExternalPlayerLauncher
 import com.ofetv.core.player.OfeVideoSurface
 import com.ofetv.core.player.PlaybackUiState
 import com.ofetv.core.player.TrackOption
@@ -78,6 +81,7 @@ fun MobilePlayerScreen(
     onSeekBackward: () -> Unit,
     onSeekForward: () -> Unit,
     onToggleRecord: () -> Unit,
+    onCastChannel: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onToggleFavorite: () -> Unit,
     onSelectAudio: (TrackOption) -> Unit,
@@ -107,6 +111,12 @@ fun MobilePlayerScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = onCastChannel) {
+                        Icon(Icons.Default.Cast, contentDescription = "Cast to Chromecast")
+                    }
+                    IconButton(onClick = { ExternalPlayerLauncher.launch(context, channel) }) {
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open in External Player")
+                    }
                     IconButton(onClick = onToggleFavorite) {
                         Icon(
                             if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
