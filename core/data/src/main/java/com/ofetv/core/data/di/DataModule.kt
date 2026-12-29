@@ -38,7 +38,7 @@ object DataModule {
             context,
             OfeTvDatabase::class.java,
             "ofe_tv.db",
-        ).build()
+        ).fallbackToDestructiveMigration().build()
 
     @Provides
     fun providePlaylistDao(db: OfeTvDatabase): PlaylistDao = db.playlistDao()

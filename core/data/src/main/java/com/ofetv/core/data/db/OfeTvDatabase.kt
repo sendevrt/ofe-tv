@@ -10,6 +10,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
+import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistType
 import kotlinx.coroutines.flow.Flow
 
@@ -23,7 +24,9 @@ data class PlaylistEntity(
     val password: String? = null,
     val macAddress: String? = null,
     val epgUrl: String? = null,
+    val customUserAgent: String? = null,
     val isEnabled: Boolean = true,
+    val autoRefreshHours: Int = 12,
     val lastSyncedEpochMs: Long = 0L,
 )
 
@@ -41,6 +44,7 @@ data class PlaylistEntity(
         Index(value = ["playlistId"]),
         Index(value = ["groupTitle"]),
         Index(value = ["epgChannelId"]),
+        Index(value = ["mediaType"]),
     ],
 )
 data class ChannelEntity(
@@ -49,12 +53,18 @@ data class ChannelEntity(
     val name: String,
     val groupTitle: String,
     val streamUrl: String,
+    val mediaType: String = MediaType.LIVE.name,
     val logoUrl: String? = null,
     val epgChannelId: String? = null,
     val channelNumber: Int = 0,
+    val sortOrder: Int = 0,
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
     val catchupDays: Int = 0,
+    val catchupType: String? = null,
+    val catchupSource: String? = null,
+    val userAgent: String? = null,
+    val referrer: String? = null,
 )
 
 @Entity(
@@ -74,13 +84,47 @@ data class EpgProgramEntity(
     val endEpochMs: Long,
 )
 
+data class PlaylistWithCount(
+    val id: Long,
+    val name: String,
+    val type: String,
+    val url: String,
+    val username: String?,
+    val password: String?,
+    val macAddress: String?,
+    val epgUrl: String?,
+    val customUserAgent: String?,
+    val isEnabled: Boolean,
+    val autoRefreshHours: Int,
+    val lastSyncedEpochMs: Long,
+    val channelCount: Int,
+)
+
 @Dao
 interface PlaylistDao {
-    @Query("SELECT * FROM playlists ORDER BY id ASC")
-    fun observePlaylists(): Flow<List<PlaylistEntity>>
+    @Query(
+        "SELECT p.*, COUNT(c.id) AS channelCount " +
+            "FROM playlists p " +
+            "LEFT JOIN channels c ON c.playlistId = p.id " +
+            "GROUP BY p.id " +
+            "ORDER BY p.id ASC",
+    )
+    fun observePlaylistsWithCount(): Flow<List<PlaylistWithCount>>
+
+    @Query("SELECT * FROM playlists WHERE isEnabled = 1 ORDER BY id ASC")
+    suspend fun getEnabledPlaylists(): List<PlaylistEntity>
+
+    @Query("SELECT * FROM playlists WHERE id = :playlistId LIMIT 1")
+    suspend fun getById(playlistId: Long): PlaylistEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(playlist: PlaylistEntity): Long
+
+    @Query("UPDATE playlists SET isEnabled = :enabled WHERE id = :playlistId")
+    suspend fun setEnabled(playlistId: Long, enabled: Boolean)
+
+    @Query("UPDATE playlists SET lastSyncedEpochMs = :syncedAt, epgUrl = COALESCE(:discoveredEpgUrl, epgUrl) WHERE id = :playlistId")
+    suspend fun markSynced(playlistId: Long, syncedAt: Long, discoveredEpgUrl: String?)
 
     @Query("DELETE FROM playlists WHERE id = :playlistId")
     suspend fun deleteById(playlistId: Long)
@@ -88,14 +132,42 @@ interface PlaylistDao {
 
 @Dao
 interface ChannelDao {
-    @Query("SELECT * FROM channels WHERE isHidden = 0 ORDER BY channelNumber ASC, name ASC")
-    fun observeVisibleChannels(): Flow<List<ChannelEntity>>
+    @Query(
+        "SELECT c.* FROM channels c " +
+            "INNER JOIN playlists p ON p.id = c.playlistId " +
+            "WHERE p.isEnabled = 1 AND c.isHidden = 0 AND c.mediaType = :mediaType " +
+            "ORDER BY c.sortOrder ASC, c.channelNumber ASC, c.name ASC",
+    )
+    fun observeVisibleByType(mediaType: String = MediaType.LIVE.name): Flow<List<ChannelEntity>>
+
+    @Query(
+        "SELECT DISTINCT c.groupTitle FROM channels c " +
+            "INNER JOIN playlists p ON p.id = c.playlistId " +
+            "WHERE p.isEnabled = 1 AND c.isHidden = 0 AND c.mediaType = :mediaType " +
+            "ORDER BY c.groupTitle ASC",
+    )
+    fun observeGroups(mediaType: String = MediaType.LIVE.name): Flow<List<String>>
 
     @Query("SELECT * FROM channels WHERE isFavorite = 1 AND isHidden = 0 ORDER BY name ASC")
     fun observeFavorites(): Flow<List<ChannelEntity>>
 
+    @Query("SELECT streamUrl FROM channels WHERE playlistId = :playlistId AND isFavorite = 1")
+    suspend fun getFavoriteUrlsForPlaylist(playlistId: Long): List<String>
+
+    @Query("SELECT streamUrl FROM channels WHERE playlistId = :playlistId AND isHidden = 1")
+    suspend fun getHiddenUrlsForPlaylist(playlistId: Long): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(channels: List<ChannelEntity>)
+
+    @Query("UPDATE channels SET isFavorite = :favorite WHERE id = :channelId")
+    suspend fun setFavorite(channelId: Long, favorite: Boolean)
+
+    @Query("UPDATE channels SET isHidden = :hidden WHERE id = :channelId")
+    suspend fun setHidden(channelId: Long, hidden: Boolean)
+
+    @Query("UPDATE channels SET name = :newName, groupTitle = :newGroup WHERE id = :channelId")
+    suspend fun updateCustomization(channelId: Long, newName: String, newGroup: String)
 
     @Query("DELETE FROM channels WHERE playlistId = :playlistId")
     suspend fun deleteByPlaylistId(playlistId: Long)
@@ -114,16 +186,22 @@ interface EpgDao {
         toEpochMs: Long,
     ): Flow<List<EpgProgramEntity>>
 
+    @Query("SELECT COUNT(*) FROM epg_programs")
+    fun observeProgramCount(): Flow<Int>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(programs: List<EpgProgramEntity>)
 
     @Query("DELETE FROM epg_programs WHERE endEpochMs < :cutoffEpochMs")
     suspend fun pruneExpired(cutoffEpochMs: Long)
+
+    @Query("DELETE FROM epg_programs")
+    suspend fun clearAll()
 }
 
 @Database(
     entities = [PlaylistEntity::class, ChannelEntity::class, EpgProgramEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class OfeTvDatabase : RoomDatabase() {
