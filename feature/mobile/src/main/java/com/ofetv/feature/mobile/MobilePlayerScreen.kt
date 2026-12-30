@@ -247,10 +247,14 @@ fun MobilePlayerScreen(
                 val physicallyLandscape = (orientation in 60..120) || (orientation in 240..300)
                 if (isPortraitExitForced && physicallyPortrait) {
                     isPortraitExitForced = false
-                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    if (activity?.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+                        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    }
                 } else if (isFullscreenLocked && physicallyLandscape && !isExpandedWidth) {
                     // User physically held landscape while locked -> allow natural reverse-landscape & portrait exit
-                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                    if (activity?.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_FULL_USER) {
+                        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                    }
                 }
             }
         }
@@ -347,16 +351,25 @@ fun MobilePlayerScreen(
         }
     }
 
-    // Always restore orientation, system bars, and brightness override when leaving the player
+    // Always restore orientation, system bars, PiP auto-enter, and brightness override when leaving the player
     DisposableEffect(activity) {
         onDispose {
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    activity?.setPictureInPictureParams(
+                        PictureInPictureParams.Builder().setAutoEnterEnabled(false).build(),
+                    )
+                }
+            }
             activity?.window?.let { win ->
-                val attrs = win.attributes
-                attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                win.attributes = attrs
-                WindowCompat.getInsetsController(win, win.decorView)
-                    .show(WindowInsetsCompat.Type.systemBars())
+                runCatching {
+                    val attrs = win.attributes
+                    attrs.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    win.attributes = attrs
+                    WindowCompat.getInsetsController(win, win.decorView)
+                        .show(WindowInsetsCompat.Type.systemBars())
+                }
             }
         }
     }
@@ -519,12 +532,14 @@ fun MobilePlayerScreen(
                     when (zone) {
                         -1 -> {
                             val window = activity?.window ?: return@detectVerticalDragGestures
-                            val attrs = window.attributes
-                            val current = if (attrs.screenBrightness < 0f) 0.5f else attrs.screenBrightness
-                            val next = (current + delta * 1.4f).coerceIn(0.05f, 1f)
-                            attrs.screenBrightness = next
-                            window.attributes = attrs
-                            gestureHudText = "Brightness ${(next * 100).toInt()}%"
+                            runCatching {
+                                val attrs = window.attributes
+                                val current = if (attrs.screenBrightness < 0f) 0.5f else attrs.screenBrightness
+                                val next = (current + delta * 1.4f).coerceIn(0.05f, 1f)
+                                attrs.screenBrightness = next
+                                window.attributes = attrs
+                                gestureHudText = "Brightness ${(next * 100).toInt()}%"
+                            }
                         }
                         1 -> {
                             val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
@@ -536,8 +551,10 @@ fun MobilePlayerScreen(
                                 accumulatedVolumeSteps -= step
                                 val cur = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
                                 val next = (cur + step).coerceIn(0, max)
-                                audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
-                                gestureHudText = "Volume ${(next * 100) / max}%"
+                                runCatching {
+                                    audio.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
+                                    gestureHudText = "Volume ${(next * 100) / max}%"
+                                }
                             }
                         }
                         else -> {
