@@ -114,7 +114,7 @@ class AppUpdateChecker @Inject constructor(
 
     companion object {
         const val DEFAULT_REPO_SLUG = "sendevrt/ofe-tv"
-        const val CURRENT_APP_VERSION = "1.3.5"
+        const val CURRENT_APP_VERSION = "1.3.6"
 
         fun isNewerVersion(latest: String, current: String): Boolean {
             val lParts = parseSemverParts(latest)

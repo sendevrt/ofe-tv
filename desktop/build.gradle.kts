@@ -37,7 +37,7 @@ val generateDesktopBuildConfig by tasks.registering {
             package com.ofetv.desktop
 
             object DesktopBuildConfig {
-                const val VERSION_NAME = "1.3.5"
+                const val VERSION_NAME = "1.3.6"
                 const val POSTHOG_API_KEY = "$apiKey"
                 const val POSTHOG_HOST = "$host"
                 const val SENTRY_DSN = "$sentryDsn"
@@ -77,7 +77,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
             packageName = "OFE TV"
-            packageVersion = "1.3.5"
+            packageVersion = "1.3.6"
             description = "OFE TV — Native Desktop IPTV & Live Media Player"
             vendor = "OFE TV Contributors"
             licenseFile.set(rootProject.file("LICENSE"))
