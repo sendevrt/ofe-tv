@@ -3,6 +3,7 @@ package com.ofetv.core.player
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -20,6 +21,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import javax.inject.Inject
+import javax.inject.Singleton
 
 enum class AspectRatioMode(val label: String) {
     FIT("Fit"),
@@ -55,7 +58,8 @@ data class PlaybackUiState(
  * aspect ratio control, and error handling for both TV and mobile surfaces.
  */
 @OptIn(UnstableApi::class)
-class OfePlayerController(
+@Singleton
+class OfePlayerController @Inject constructor(
     private val playerFactory: PlayerFactory,
 ) {
     private var _exoPlayer: ExoPlayer? = null
@@ -162,6 +166,8 @@ class OfePlayerController(
         startPositionMs: Long = 0L,
         decoderMode: DecoderMode = DecoderMode.AUTO,
         bufferProfile: BufferProfile = BufferProfile.BALANCED,
+        title: String? = null,
+        subtitle: String? = null,
     ): ExoPlayer {
         val targetAgent = userAgent?.ifBlank { null } ?: PlayerFactory.DEFAULT_USER_AGENT
         val targetRef = referrer?.ifBlank { null }
@@ -199,7 +205,15 @@ class OfePlayerController(
                 audioCodec = null,
             )
         }
-        player.setMediaItem(MediaItem.fromUri(streamUrl))
+        val metadata = MediaMetadata.Builder()
+            .setTitle(title)
+            .setSubtitle(subtitle)
+            .build()
+        val mediaItem = MediaItem.Builder()
+            .setUri(streamUrl)
+            .setMediaMetadata(metadata)
+            .build()
+        player.setMediaItem(mediaItem)
         player.prepare()
         if (startPositionMs > 5_000L) {
             player.seekTo(startPositionMs)
@@ -235,6 +249,18 @@ class OfePlayerController(
     fun togglePlayPause() {
         val player = _exoPlayer ?: return
         if (player.isPlaying) player.pause() else player.play()
+    }
+
+    fun play() {
+        _exoPlayer?.play()
+    }
+
+    fun pause() {
+        _exoPlayer?.pause()
+    }
+
+    fun setAspectRatioMode(mode: AspectRatioMode) {
+        _state.update { it.copy(aspectRatioMode = mode) }
     }
 
     fun seekRelativeMs(deltaMs: Long) {

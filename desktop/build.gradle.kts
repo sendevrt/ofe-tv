@@ -35,7 +35,7 @@ val generateDesktopBuildConfig by tasks.registering {
             package com.ofetv.desktop
 
             object DesktopBuildConfig {
-                const val VERSION_NAME = "1.2.0"
+                const val VERSION_NAME = "1.3.0"
                 const val POSTHOG_API_KEY = "$apiKey"
                 const val POSTHOG_HOST = "$host"
             }
@@ -56,6 +56,7 @@ kotlin {
 dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
@@ -68,11 +69,12 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.ofetv.desktop.MainKt"
+        jvmArgs("-Dcompose.interop.blending=true")
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
             packageName = "OFE TV"
-            packageVersion = "1.2.0"
+            packageVersion = "1.3.0"
             description = "OFE TV — Native Desktop IPTV & Live Media Player"
             vendor = "OFE TV Contributors"
             licenseFile.set(rootProject.file("LICENSE"))

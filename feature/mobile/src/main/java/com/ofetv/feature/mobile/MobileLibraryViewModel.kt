@@ -1,5 +1,6 @@
 package com.ofetv.feature.mobile
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.exoplayer.ExoPlayer
@@ -19,13 +20,18 @@ import com.ofetv.core.data.repository.PlaylistRepository
 import com.ofetv.core.data.update.AppUpdateChecker
 import com.ofetv.core.data.update.UpdateInfo
 import com.ofetv.core.epg.MediaSyncCoordinator
+import com.ofetv.core.player.AspectRatioMode
+import com.ofetv.core.player.ChannelFilterMode
+import com.ofetv.core.player.ChannelNavigator
 import com.ofetv.core.player.DvrRecordingManager
 import com.ofetv.core.player.OfeCastController
+import com.ofetv.core.player.OfeDesignTokens
+import com.ofetv.core.player.OfePlaybackService
 import com.ofetv.core.player.OfePlayerController
 import com.ofetv.core.player.PlaybackUiState
-import com.ofetv.core.player.PlayerFactory
 import com.ofetv.core.player.TrackOption
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,6 +59,9 @@ data class MobileLibraryUiState(
     val appPreferences: AppPreferences = AppPreferences(),
     val updateInfo: UpdateInfo? = null,
     val activeChannel: Channel? = null,
+    val previousChannel: Channel? = null,
+    val isPlayerMinimized: Boolean = false,
+    val zapFilterMode: ChannelFilterMode = ChannelFilterMode.ALL,
     val playbackState: PlaybackUiState = PlaybackUiState(),
     val isSyncing: Boolean = false,
     val statusMessage: String? = null,
@@ -72,6 +81,17 @@ data class MobileLibraryUiState(
             else -> visibleLiveChannels.filter { it.groupTitle == selectedGroup }
         }
 
+    val playerChannelContext: List<Channel>
+        get() = ChannelNavigator.filterChannels(
+            channels = visibleLiveChannels,
+            filterMode = zapFilterMode,
+            currentGroup = activeChannel?.groupTitle,
+            isFavorite = { it.isFavorite },
+            groupOf = { it.groupTitle },
+            nameOf = { it.name },
+            numberOf = { it.channelNumber },
+        ).ifEmpty { visibleLiveChannels }
+
     companion object {
         const val GROUP_ALL = "All"
         const val GROUP_FAVORITES = "Favorites"
@@ -81,6 +101,7 @@ data class MobileLibraryUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class MobileLibraryViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val playlistRepository: PlaylistRepository,
     private val syncCoordinator: MediaSyncCoordinator,
     private val dvrRecordingManager: DvrRecordingManager,
@@ -89,11 +110,9 @@ class MobileLibraryViewModel @Inject constructor(
     private val backupRestoreManager: BackupRestoreManager,
     private val updateChecker: AppUpdateChecker,
     private val analyticsTracker: AnalyticsTracker,
-    playerFactory: PlayerFactory,
+    private val playerController: OfePlayerController,
     epgDao: EpgDao,
 ) : ViewModel() {
-
-    private val playerController = OfePlayerController(playerFactory)
 
     val exoPlayer: ExoPlayer?
         get() = playerController.exoPlayer
@@ -103,6 +122,9 @@ class MobileLibraryViewModel @Inject constructor(
     private val selectedGroup = MutableStateFlow(MobileLibraryUiState.GROUP_ALL)
     private val searchQuery = MutableStateFlow("")
     private val activeChannel = MutableStateFlow<Channel?>(null)
+    private val previousChannel = MutableStateFlow<Channel?>(null)
+    private val isPlayerMinimized = MutableStateFlow(false)
+    private val zapFilterMode = MutableStateFlow(ChannelFilterMode.ALL)
     private val activeRecordingId = MutableStateFlow<Long?>(null)
     private val updateInfo = MutableStateFlow<UpdateInfo?>(null)
 
@@ -142,13 +164,23 @@ class MobileLibraryViewModel @Inject constructor(
         preferencesRepository.preferences,
     ) { recs, recId, prefs -> Triple(recs, recId, prefs) }
 
+    private val playerSessionFlow = combine(
+        activeChannel,
+        previousChannel,
+        isPlayerMinimized,
+        zapFilterMode,
+        playerController.state,
+    ) { active, prev, minimized, filterMode, playback ->
+        PlayerSessionSnapshot(active, prev, minimized, filterMode, playback)
+    }
+
     val uiState: StateFlow<MobileLibraryUiState> = combine(
         catalogFlow,
         epgAndSearchFlow,
         dvrAndPrefsFlow,
-        combine(activeChannel, playerController.state) { ch, pb -> ch to pb },
+        playerSessionFlow,
         combine(syncing, statusMessage, updateInfo) { s, m, u -> Triple(s, m, u) },
-    ) { catalog, epgSearch, (recs, recId, prefs), (active, playback), (isSyncing, status, update) ->
+    ) { catalog, epgSearch, (recs, recId, prefs), session, (isSyncing, status, update) ->
         MobileLibraryUiState(
             playlists = catalog.playlists,
             liveChannels = catalog.live,
@@ -164,8 +196,11 @@ class MobileLibraryViewModel @Inject constructor(
             activeRecordingId = recId,
             appPreferences = prefs,
             updateInfo = update,
-            activeChannel = active,
-            playbackState = playback,
+            activeChannel = session.activeChannel,
+            previousChannel = session.previousChannel,
+            isPlayerMinimized = session.isMinimized,
+            zapFilterMode = session.zapFilterMode,
+            playbackState = session.playbackState,
             isSyncing = isSyncing,
             statusMessage = status,
         )
@@ -185,7 +220,12 @@ class MobileLibraryViewModel @Inject constructor(
 
     fun playChannel(channel: Channel) {
         persistActiveWatchProgress()
+        val current = activeChannel.value
+        if (current != null && current.id != channel.id) {
+            previousChannel.value = current
+        }
         activeChannel.value = channel
+        isPlayerMinimized.value = false
         viewModelScope.launch {
             val resumeMs = if (channel.mediaType != MediaType.LIVE) {
                 playlistRepository.getResumePositionMs(channel.streamUrl)
@@ -197,15 +237,46 @@ class MobileLibraryViewModel @Inject constructor(
                 userAgent = channel.userAgent,
                 referrer = channel.referrer,
                 startPositionMs = resumeMs,
+                title = channel.name,
+                subtitle = channel.groupTitle,
             )
+            OfePlaybackService.start(appContext)
             playlistRepository.recordWatchProgress(channel, resumeMs, 0L)
         }
     }
 
+    fun retryCurrentChannel() {
+        val current = activeChannel.value ?: return
+        playChannel(current)
+    }
+
+    fun minimizePlayer() {
+        if (activeChannel.value != null) {
+            isPlayerMinimized.value = true
+        }
+    }
+
+    fun expandPlayer() {
+        if (activeChannel.value != null) {
+            isPlayerMinimized.value = false
+        }
+    }
+
+    fun setZapFilterMode(mode: ChannelFilterMode) {
+        zapFilterMode.value = mode
+    }
+
+    fun recallLastChannel() {
+        val prev = previousChannel.value ?: return
+        playChannel(prev)
+    }
+
     fun stopPlayback() {
         persistActiveWatchProgress()
+        OfePlaybackService.stop(appContext)
         playerController.release()
         activeChannel.value = null
+        isPlayerMinimized.value = false
     }
 
     fun cycleSleepTimer() {
@@ -225,25 +296,24 @@ class MobileLibraryViewModel @Inject constructor(
     }
 
     fun zapNext() {
-        val list = uiState.value.filteredLiveChannels
-        if (list.isEmpty()) return
-        val currentIdx = list.indexOfFirst { it.id == activeChannel.value?.id }
-        playChannel(list[(currentIdx + 1) % list.size])
+        val list = uiState.value.playerChannelContext
+        val next = ChannelNavigator.nextChannel(list, activeChannel.value?.id) { it.id } ?: return
+        playChannel(next)
     }
 
     fun zapPrevious() {
-        val list = uiState.value.filteredLiveChannels
-        if (list.isEmpty()) return
-        val currentIdx = list.indexOfFirst { it.id == activeChannel.value?.id }
-        val prevIdx = if (currentIdx <= 0) list.lastIndex else currentIdx - 1
-        playChannel(list[prevIdx])
+        val list = uiState.value.playerChannelContext
+        val prev = ChannelNavigator.previousChannel(list, activeChannel.value?.id) { it.id } ?: return
+        playChannel(prev)
     }
 
     fun togglePlayPause() = playerController.togglePlayPause()
 
-    fun seekBackward() = playerController.seekRelativeMs(-15_000L)
+    fun seekBackward() = playerController.seekRelativeMs(-OfeDesignTokens.SEEK_STEP_MS)
 
-    fun seekForward() = playerController.seekRelativeMs(15_000L)
+    fun seekForward() = playerController.seekRelativeMs(OfeDesignTokens.SEEK_STEP_MS)
+
+    fun setAspectRatioMode(mode: AspectRatioMode) = playerController.setAspectRatioMode(mode)
 
     fun toggleRecordCurrentChannel() {
         val currentRecId = activeRecordingId.value
@@ -416,6 +486,14 @@ class MobileLibraryViewModel @Inject constructor(
         val movies: List<Channel>,
         val series: List<Channel>,
         val groups: List<String>,
+    )
+
+    private data class PlayerSessionSnapshot(
+        val activeChannel: Channel?,
+        val previousChannel: Channel?,
+        val isMinimized: Boolean,
+        val zapFilterMode: ChannelFilterMode,
+        val playbackState: PlaybackUiState,
     )
 
     private data class EpgSearchSnapshot(

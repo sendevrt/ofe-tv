@@ -1,6 +1,8 @@
 package com.ofetv.feature.tv
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +37,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,6 +71,10 @@ import com.ofetv.core.data.preferences.BufferProfile
 import com.ofetv.core.data.preferences.DecoderMode
 import com.ofetv.core.data.preferences.SmbConfig
 import com.ofetv.core.data.update.AppUpdateChecker
+import com.ofetv.core.player.OfeDesignTokens
+import com.ofetv.core.player.OfeVideoSurface
+import androidx.media3.exoplayer.ExoPlayer
+import kotlinx.coroutines.delay
 
 private enum class TvSection(val label: String, val icon: ImageVector) {
     LIVE_TV("Live TV", Icons.Default.LiveTv),
@@ -112,11 +119,22 @@ fun TvAppShell(
     val tvColors = darkColorScheme(
         primary = accentColor,
         onPrimary = Color(0xFF082F49),
-        surface = Color(0xFF0F172A),
-        onSurface = Color(0xFFF8FAFC),
-        background = Color(0xFF020617),
-        onBackground = Color(0xFFF8FAFC),
+        surface = OfeDesignTokens.BgSurface,
+        onSurface = OfeDesignTokens.TextPrimary,
+        background = OfeDesignTokens.BgCanvas,
+        onBackground = OfeDesignTokens.TextPrimary,
     )
+
+    // Single reusable PlayerView host so toggling Fullscreen ↔ Browse Hero Preview never flashes/recreates the surface.
+    val sharedVideoSurface = remember {
+        movableContentOf<Modifier, ExoPlayer?, com.ofetv.core.player.AspectRatioMode> { mod, player, aspect ->
+            OfeVideoSurface(
+                player = player,
+                aspectRatioMode = aspect,
+                modifier = mod,
+            )
+        }
+    }
 
     MaterialTheme(colorScheme = tvColors) {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -134,35 +152,61 @@ fun TvAppShell(
                         onCloseMultiview = libraryViewModel::closeMultiview,
                     )
                 }
-                active != null -> {
+                active != null && !libraryState.isBrowseOpen -> {
                     val programs = active.epgChannelId?.let { libraryState.epgByChannel[it] }.orEmpty()
                     TvPlayerOverlay(
                         channel = active,
                         allChannels = libraryState.visibleLiveChannels,
+                        zapFilterMode = libraryState.zapFilterMode,
+                        hasPreviousChannel = libraryState.previousChannel != null,
                         epgByChannel = libraryState.epgByChannel,
-                        exoPlayer = libraryViewModel.exoPlayer,
                         playbackState = libraryState.playbackState,
                         epgPrograms = programs,
                         isRecording = libraryState.activeRecordingId != null,
                         autoFrameRateEnabled = libraryState.appPreferences.autoFrameRateEnabled,
+                        videoSurface = { mod ->
+                            sharedVideoSurface(mod, libraryViewModel.exoPlayer, libraryState.playbackState.aspectRatioMode)
+                        },
                         onSelectChannel = libraryViewModel::playChannel,
-                        onNavigateToSection = { sectionName ->
-                            libraryViewModel.stopPlayback()
-                            selectedSection = when (sectionName) {
-                                "EPG" -> TvSection.EPG
+                        onChangeZapFilter = libraryViewModel::setZapFilterMode,
+                        onTuneByNumber = libraryViewModel::tuneByNumber,
+                        onRecallLastChannel = libraryViewModel::recallLastChannel,
+                        onPlayCatchup = libraryViewModel::playCatchup,
+                        onScheduleRecording = libraryViewModel::scheduleProgramRecording,
+                        onOpenBrowseSection = { sectionName ->
+                            when (sectionName) {
                                 "MULTIVIEW" -> {
                                     libraryViewModel.openMultiview(active)
-                                    TvSection.MULTIVIEW
+                                    selectedSection = TvSection.MULTIVIEW
                                 }
-                                "MOVIES" -> TvSection.MOVIES
-                                "PLAYLISTS" -> TvSection.PLAYLISTS
-                                "SETTINGS" -> TvSection.SETTINGS
-                                else -> TvSection.LIVE_TV
+                                "EPG" -> {
+                                    selectedSection = TvSection.EPG
+                                    libraryViewModel.openBrowseKeepingPlayback()
+                                }
+                                "MOVIES" -> {
+                                    selectedSection = TvSection.MOVIES
+                                    libraryViewModel.openBrowseKeepingPlayback()
+                                }
+                                "PLAYLISTS" -> {
+                                    selectedSection = TvSection.PLAYLISTS
+                                    libraryViewModel.openBrowseKeepingPlayback()
+                                }
+                                "SETTINGS" -> {
+                                    selectedSection = TvSection.SETTINGS
+                                    libraryViewModel.openBrowseKeepingPlayback()
+                                }
+                                else -> {
+                                    selectedSection = TvSection.LIVE_TV
+                                    libraryViewModel.openBrowseKeepingPlayback()
+                                }
                             }
                         },
                         onZapPrevious = libraryViewModel::zapPrevious,
                         onZapNext = libraryViewModel::zapNext,
                         onTogglePlayPause = libraryViewModel::togglePlayPause,
+                        onPlay = libraryViewModel::play,
+                        onPause = libraryViewModel::pause,
+                        onRetry = libraryViewModel::retryCurrentChannel,
                         onSeekBackward = libraryViewModel::seekBackward,
                         onSeekForward = libraryViewModel::seekForward,
                         onJumpToLive = libraryViewModel::jumpToLiveEdge,
@@ -173,12 +217,20 @@ fun TvAppShell(
                         onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
                         onSelectAudio = libraryViewModel::selectAudioTrack,
                         onSelectSubtitle = libraryViewModel::selectSubtitleTrack,
-                        onClose = libraryViewModel::stopPlayback,
+                        onOpenHomeKeepPlaying = libraryViewModel::openBrowseKeepingPlayback,
+                        onStopAndExit = libraryViewModel::stopPlayback,
                     )
                 }
                 else -> TvMainContent(
                     state = libraryState,
                     selectedSection = selectedSection,
+                    previewVideoSurface = if (active != null) {
+                        { mod ->
+                            sharedVideoSurface(mod, libraryViewModel.exoPlayer, libraryState.playbackState.aspectRatioMode)
+                        }
+                    } else null,
+                    onReturnToFullscreen = libraryViewModel::returnToFullscreenPlayer,
+                    onStopActivePlayback = libraryViewModel::stopPlayback,
                     onSelectSection = { selectedSection = it },
                     onSelectGroup = libraryViewModel::selectGroup,
                     onSearchQueryChange = libraryViewModel::updateSearchQuery,
@@ -289,6 +341,9 @@ private fun TvLegalDisclaimerScreen(onAccept: () -> Unit) {
 private fun TvMainContent(
     state: TvLibraryUiState,
     selectedSection: TvSection,
+    previewVideoSurface: (@Composable (Modifier) -> Unit)?,
+    onReturnToFullscreen: () -> Unit,
+    onStopActivePlayback: () -> Unit,
     onSelectSection: (TvSection) -> Unit,
     onSelectGroup: (String) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -323,10 +378,20 @@ private fun TvMainContent(
     onTogglePlaylist: (Long, Boolean) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
 ) {
+    // Back in Browse: if live video is playing in the hero preview, return to fullscreen immediately.
+    // Otherwise return to Live TV tab first before allowing app exit.
+    BackHandler(enabled = state.activeChannel != null || selectedSection != TvSection.LIVE_TV) {
+        if (state.activeChannel != null) {
+            onReturnToFullscreen()
+        } else {
+            onSelectSection(TvSection.LIVE_TV)
+        }
+    }
+
     Row(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF020617)),
+            .background(OfeDesignTokens.BgCanvas),
     ) {
         Column(
             modifier = Modifier
@@ -367,11 +432,65 @@ private fun TvMainContent(
                 .padding(32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // Live Hero Preview Bar whenever a stream is active while browsing!
+            if (state.activeChannel != null && previewVideoSurface != null) {
+                val activeCh = state.activeChannel
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(104.dp)
+                        .background(OfeDesignTokens.BgSurface, RoundedCornerShape(12.dp))
+                        .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .width(148.dp)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.Black),
+                    ) {
+                        previewVideoSurface(Modifier.fillMaxSize())
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "NOW PLAYING",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "${activeCh.channelNumber}. ${activeCh.name}",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = OfeDesignTokens.TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = activeCh.groupTitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = OfeDesignTokens.TextMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Button(onClick = onReturnToFullscreen) {
+                        Text("Fullscreen")
+                    }
+                    Button(onClick = onStopActivePlayback) {
+                        Text("Stop")
+                    }
+                }
+            }
+
             Text(
                 text = selectedSection.label,
                 style = MaterialTheme.typography.headlineLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFF8FAFC),
+                color = OfeDesignTokens.TextPrimary,
             )
 
             when (selectedSection) {
@@ -564,7 +683,7 @@ private fun TvLiveChannelsPane(
 
     val now = System.currentTimeMillis()
     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(state.filteredLiveChannels.take(200), key = { it.id }) { channel ->
+        items(state.filteredLiveChannels, key = { it.id }) { channel ->
             val currentProgram = channel.epgChannelId
                 ?.let { state.epgByChannel[it] }
                 ?.firstOrNull { now in it.startEpochMs..it.endEpochMs }
@@ -581,16 +700,8 @@ private fun TvLiveChannelsPane(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                        if (!channel.logoUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = channel.logoUrl,
-                                contentDescription = channel.name,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(6.dp)),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                        }
+                        TvChannelAvatar(channel = channel, accent = MaterialTheme.colorScheme.primary, sizeDp = 36)
+                        Spacer(modifier = Modifier.width(12.dp))
                         Column {
                             Text(
                                 text = "${channel.channelNumber}. ${channel.name}",

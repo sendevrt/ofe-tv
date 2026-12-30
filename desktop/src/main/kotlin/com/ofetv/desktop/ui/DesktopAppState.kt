@@ -1,0 +1,422 @@
+package com.ofetv.desktop.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
+import com.ofetv.desktop.data.DesktopAccentTheme
+import com.ofetv.desktop.data.DesktopChannel
+import com.ofetv.desktop.data.DesktopDvrRecorder
+import com.ofetv.desktop.data.DesktopEpgProgram
+import com.ofetv.desktop.data.DesktopLocalStorage
+import com.ofetv.desktop.data.DesktopMediaType
+import com.ofetv.desktop.data.DesktopPlaylist
+import com.ofetv.desktop.data.DesktopPlaylistFetcher
+import com.ofetv.desktop.data.DesktopPostHogClient
+import com.ofetv.desktop.data.DesktopStateStore
+import com.ofetv.desktop.player.DesktopPlayerController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+enum class DesktopSection(val label: String) {
+    LIVE_TV("Live TV"),
+    EPG("TV Guide"),
+    MULTIVIEW("Multiview"),
+    VOD("Movies & Series"),
+    RECORDINGS("Recordings"),
+    PLAYLISTS("Playlists"),
+    SETTINGS("Settings & Legal"),
+}
+
+enum class DesktopChannelFilter(val label: String) {
+    ALL("All"),
+    FAVORITES("Favorites"),
+    GROUP("Group"),
+}
+
+enum class DesktopOverlayMode {
+    CLEAN,
+    CONTROLS,
+    CHANNEL_DRAWER,
+    MINI_GUIDE,
+    ;
+
+    val suspendsAutoHide: Boolean
+        get() = this == CHANNEL_DRAWER || this == MINI_GUIDE
+}
+
+object DesktopDesignTokens {
+    val BgCanvas = Color(0xFF020617)
+    val BgSurface = Color(0xFF0F172A)
+    val BgElevated = Color(0xFF1E293B)
+    val ScrimHeavy = Color(0xEB0B1120)
+    val ScrimTop = Color(0xE6020617)
+    val ScrimBottom = Color(0xF0020617)
+    val ScrimPill = Color(0xAA0B1120)
+    val BorderSubtle = Color(0xFF1E293B)
+    val TextPrimary = Color(0xFFF8FAFC)
+    val TextSecondary = Color(0xFFCBD5E1)
+    val TextMuted = Color(0xFF94A3B8)
+    val TextDim = Color(0xFF64748B)
+    val Danger = Color(0xFFEF4444)
+    val DangerSoft = Color(0xFFF87171)
+}
+
+/**
+ * Centralized state holder for the Desktop app. Owns a single persistent [DesktopPlayerController]
+ * so toggling inline ↔ theatre ↔ fullscreen NEVER disposes or restarts playback.
+ */
+class DesktopAppState(
+    private val storage: DesktopLocalStorage,
+    private val fetcher: DesktopPlaylistFetcher,
+    private val dvrRecorder: DesktopDvrRecorder,
+    val analytics: DesktopPostHogClient,
+    val playerController: DesktopPlayerController,
+    private val scope: CoroutineScope,
+) {
+    var store by mutableStateOf(storage.load())
+        private set
+
+    var epgByChannel by mutableStateOf(storage.loadEpgCache())
+        private set
+
+    var selectedSection by mutableStateOf(DesktopSection.LIVE_TV)
+    var browseSelectedGroup by mutableStateOf("All")
+    var browseSearchQuery by mutableStateOf("")
+
+    var activeChannel by mutableStateOf<DesktopChannel?>(null)
+        private set
+    var previousChannel by mutableStateOf<DesktopChannel?>(null)
+        private set
+
+    /** True while video fills the app window (hiding sidebar) without OS fullscreen. */
+    var isTheatreMode by mutableStateOf(false)
+
+    /** True while OS WindowPlacement.Fullscreen is active (synced bi-directionally with WindowState). */
+    var isFullscreen by mutableStateOf(false)
+
+    /** Single overlay state machine shared across windowed, theatre, and fullscreen playback. */
+    var overlayMode by mutableStateOf(DesktopOverlayMode.CONTROLS)
+    var hudInteractionTick by mutableIntStateOf(0)
+        private set
+
+    var drawerFilter by mutableStateOf(DesktopChannelFilter.ALL)
+    var drawerSearch by mutableStateOf("")
+
+    /** Number-entry OSD buffer for direct channel tuning. */
+    var numberTuneDigits by mutableStateOf("")
+        private set
+    private var numberTuneJob: Job? = null
+
+    /** Tracks whether any text field has keyboard focus so global shortcuts never eat typing. */
+    var isTextInputFocused by mutableStateOf(false)
+
+    var activeRecordingId by mutableStateOf<String?>(null)
+        private set
+    var activeRecordingChannelId by mutableStateOf<String?>(null)
+        private set
+
+    var multiviewChannels by mutableStateOf<List<DesktopChannel>>(emptyList())
+    var multiviewAudioIdx by mutableIntStateOf(0)
+
+    var isSyncing by mutableStateOf(false)
+        private set
+    var statusMessage by mutableStateOf<String?>(null)
+        private set
+    private var statusClearJob: Job? = null
+
+    var transientToast by mutableStateOf<String?>(null)
+        private set
+    private var toastClearJob: Job? = null
+
+    val accentColor: Color
+        get() = Color(store.preferences.accentTheme.primaryArgb)
+
+    val favoriteUrls: Set<String>
+        get() = store.preferences.favoriteUrls.toSet()
+
+    val liveChannels: List<DesktopChannel>
+        get() {
+            val enabledIds = store.playlists.filter { it.isEnabled }.map { it.id }.toSet()
+            return store.channels.filter {
+                it.playlistId in enabledIds && it.mediaType == DesktopMediaType.LIVE && !it.isHidden
+            }
+        }
+
+    val vodChannels: List<DesktopChannel>
+        get() {
+            val enabledIds = store.playlists.filter { it.isEnabled }.map { it.id }.toSet()
+            return store.channels.filter {
+                it.playlistId in enabledIds && it.mediaType != DesktopMediaType.LIVE && !it.isHidden
+            }
+        }
+
+    /** Unified channel list used identically by zapping and the quick channel drawer. */
+    fun playerChannelList(query: String = ""): List<DesktopChannel> {
+        val favs = favoriteUrls
+        val curGroup = activeChannel?.groupTitle
+        val trimmed = query.trim()
+        return liveChannels.filter { ch ->
+            val matchesFilter = when (drawerFilter) {
+                DesktopChannelFilter.ALL -> true
+                DesktopChannelFilter.FAVORITES -> ch.streamUrl in favs
+                DesktopChannelFilter.GROUP -> curGroup.isNullOrBlank() || ch.groupTitle == curGroup
+            }
+            val matchesQuery = trimmed.isEmpty() ||
+                ch.name.contains(trimmed, ignoreCase = true) ||
+                ch.groupTitle.contains(trimmed, ignoreCase = true) ||
+                ch.channelNumber.toString().contains(trimmed)
+            matchesFilter && matchesQuery
+        }
+    }
+
+    fun bumpHud() {
+        hudInteractionTick++
+    }
+
+    fun revealHud() {
+        if (overlayMode == DesktopOverlayMode.CLEAN) {
+            overlayMode = DesktopOverlayMode.CONTROLS
+        }
+        bumpHud()
+    }
+
+    fun showToast(message: String) {
+        transientToast = message
+        toastClearJob?.cancel()
+        toastClearJob = scope.launch {
+            delay(2_000)
+            transientToast = null
+        }
+    }
+
+    fun setStatus(message: String, autoClearMs: Long = 5_000L) {
+        statusMessage = message
+        statusClearJob?.cancel()
+        if (autoClearMs > 0L) {
+            statusClearJob = scope.launch {
+                delay(autoClearMs)
+                statusMessage = null
+            }
+        }
+    }
+
+    private fun updateStore(transform: (DesktopStateStore) -> DesktopStateStore) {
+        val next = transform(store)
+        store = next
+        storage.save(next)
+    }
+
+    fun acceptDisclaimer() {
+        updateStore { it.copy(preferences = it.preferences.copy(disclaimerAccepted = true)) }
+    }
+
+    fun playChannel(channel: DesktopChannel) {
+        val prev = activeChannel
+        if (prev != null && prev.id != channel.id) {
+            previousChannel = prev
+        }
+        activeChannel = channel
+        playerController.play(
+            streamUrl = channel.streamUrl,
+            userAgent = channel.userAgent,
+            referrer = channel.referrer,
+        )
+        revealHud()
+    }
+
+    fun closePlayer() {
+        playerController.stop()
+        activeChannel = null
+        isFullscreen = false
+        isTheatreMode = false
+        overlayMode = DesktopOverlayMode.CONTROLS
+    }
+
+    fun zapChannel(delta: Int) {
+        val list = playerChannelList().ifEmpty { liveChannels }
+        if (list.isEmpty()) return
+        val curIdx = list.indexOfFirst { it.id == activeChannel?.id }
+        val nextIdx = if (curIdx < 0) 0 else (curIdx + delta + list.size) % list.size
+        playChannel(list[nextIdx])
+    }
+
+    fun recallLastChannel() {
+        val prev = previousChannel
+        if (prev != null) {
+            playChannel(prev)
+        } else {
+            showToast("No previous channel")
+        }
+    }
+
+    fun appendNumberDigit(digit: Int) {
+        if (digit !in 0..9) return
+        val next = if (numberTuneDigits.length >= 4) digit.toString() else numberTuneDigits + digit.toString()
+        numberTuneDigits = next
+        numberTuneJob?.cancel()
+        numberTuneJob = scope.launch {
+            delay(1_500)
+            commitNumberTune()
+        }
+    }
+
+    fun commitNumberTune() {
+        val num = numberTuneDigits.toIntOrNull()
+        numberTuneDigits = ""
+        numberTuneJob?.cancel()
+        if (num == null || num <= 0) return
+        val target = liveChannels.firstOrNull { it.channelNumber == num }
+            ?: liveChannels.getOrNull(num - 1)
+        if (target != null) {
+            playChannel(target)
+        } else {
+            showToast("Channel $num not found")
+        }
+    }
+
+    fun toggleFavorite(channel: DesktopChannel) {
+        val isFav = channel.streamUrl in store.preferences.favoriteUrls
+        updateStore { st ->
+            val nextFavs = if (isFav) {
+                st.preferences.favoriteUrls - channel.streamUrl
+            } else {
+                st.preferences.favoriteUrls + channel.streamUrl
+            }
+            st.copy(preferences = st.preferences.copy(favoriteUrls = nextFavs))
+        }
+        showToast(if (isFav) "Removed from Favorites" else "Added to Favorites")
+    }
+
+    fun toggleRecord(channel: DesktopChannel) {
+        val currentId = activeRecordingId
+        if (currentId != null) {
+            dvrRecorder.stopRecording(currentId)
+            activeRecordingId = null
+            activeRecordingChannelId = null
+            setStatus("Recording saved.")
+            showToast("Recording saved")
+        } else {
+            analytics.track("feature_used", mapOf("feature" to "dvr_record"))
+            val rec = dvrRecorder.startRecording(channel) { updated ->
+                updateStore { st ->
+                    val others = st.recordings.filterNot { it.id == updated.id }
+                    st.copy(recordings = listOf(updated) + others)
+                }
+            }
+            activeRecordingId = rec.id
+            activeRecordingChannelId = channel.id
+            setStatus("Recording ${channel.name}...")
+            showToast("Recording started")
+        }
+    }
+
+    fun stopRecording(id: String) {
+        dvrRecorder.stopRecording(id)
+        if (activeRecordingId == id) {
+            activeRecordingId = null
+            activeRecordingChannelId = null
+        }
+        setStatus("Recording stopped.")
+    }
+
+    fun setAccentTheme(theme: DesktopAccentTheme) {
+        updateStore { it.copy(preferences = it.preferences.copy(accentTheme = theme)) }
+    }
+
+    fun adjustEpgOffset(deltaHours: Int) {
+        updateStore {
+            val next = (it.preferences.epgTimeOffsetHours + deltaHours).coerceIn(-12, 12)
+            it.copy(preferences = it.preferences.copy(epgTimeOffsetHours = next))
+        }
+    }
+
+    fun addAndSyncPlaylist(playlist: DesktopPlaylist) {
+        scope.launch {
+            isSyncing = true
+            setStatus("Syncing ${playlist.name}...", autoClearMs = 0L)
+            runCatching {
+                val result = fetcher.syncPlaylist(playlist)
+                val resolvedEpg = playlist.epgUrl?.ifBlank { null } ?: result.discoveredEpgUrl
+                val updatedPlaylist = playlist.copy(
+                    epgUrl = resolvedEpg,
+                    lastSyncedEpochMs = System.currentTimeMillis(),
+                )
+                updateStore { st ->
+                    val nextPlaylists = st.playlists.filterNot { it.id == playlist.id } + updatedPlaylist
+                    val nextChannels = st.channels.filterNot { it.playlistId == playlist.id } + result.channels
+                    st.copy(playlists = nextPlaylists, channels = nextChannels)
+                }
+                val epgCount = if (!resolvedEpg.isNullOrBlank()) {
+                    runCatching {
+                        val parsed = fetcher.fetchEpg(resolvedEpg, playlist.customUserAgent)
+                        val merged = epgByChannel + parsed
+                        epgByChannel = merged
+                        storage.saveEpgCache(merged)
+                        parsed.values.sumOf { it.size }
+                    }.getOrDefault(0)
+                } else 0
+                analytics.track("playlist_added", mapOf("playlist_type" to playlist.type.name))
+                setStatus("Imported ${result.channels.size} channels and $epgCount EPG entries.")
+            }.onFailure { err ->
+                setStatus("Sync failed: ${err.message}")
+            }
+            isSyncing = false
+        }
+    }
+
+    fun deletePlaylist(id: String) {
+        updateStore { st ->
+            st.copy(
+                playlists = st.playlists.filterNot { it.id == id },
+                channels = st.channels.filterNot { it.playlistId == id },
+            )
+        }
+        setStatus("Playlist deleted.")
+    }
+
+    /**
+     * Layered Esc behavior: closes drawer/guide -> hides HUD -> exits fullscreen -> exits theatre.
+     * Never accidentally closes/kills the player!
+     */
+    fun handleEscape(): Boolean {
+        if (numberTuneDigits.isNotEmpty()) {
+            numberTuneDigits = ""
+            numberTuneJob?.cancel()
+            return true
+        }
+        return when {
+            overlayMode == DesktopOverlayMode.CHANNEL_DRAWER || overlayMode == DesktopOverlayMode.MINI_GUIDE -> {
+                overlayMode = DesktopOverlayMode.CONTROLS
+                bumpHud()
+                true
+            }
+            isFullscreen -> {
+                isFullscreen = false
+                revealHud()
+                true
+            }
+            isTheatreMode -> {
+                isTheatreMode = false
+                revealHud()
+                true
+            }
+            overlayMode == DesktopOverlayMode.CONTROLS && activeChannel != null -> {
+                overlayMode = DesktopOverlayMode.CLEAN
+                true
+            }
+            else -> false
+        }
+    }
+
+    fun currentAndNextProgram(channel: DesktopChannel, nowMs: Long = System.currentTimeMillis()): Pair<DesktopEpgProgram?, DesktopEpgProgram?> {
+        val offsetMs = store.preferences.epgTimeOffsetHours * 3_600_000L
+        val progs = channel.epgChannelId?.let { epgByChannel[it] }.orEmpty()
+        val current = progs.firstOrNull { nowMs in (it.startEpochMs + offsetMs)..(it.endEpochMs + offsetMs) }
+        val next = progs.firstOrNull { (it.startEpochMs + offsetMs) >= ((current?.endEpochMs?.plus(offsetMs)) ?: nowMs) }
+        return current to next
+    }
+}
