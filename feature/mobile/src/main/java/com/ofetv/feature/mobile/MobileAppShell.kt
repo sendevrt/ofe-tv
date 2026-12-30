@@ -59,7 +59,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,14 +79,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.exoplayer.ExoPlayer
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.PlaylistType
 import com.ofetv.core.data.model.Watchlist
 import com.ofetv.core.data.model.WatchlistIcon
 import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.update.AppUpdateChecker
-import com.ofetv.core.player.AspectRatioMode
 import com.ofetv.core.player.LocalInPictureInPictureMode
 import com.ofetv.core.player.OfeBrandLogoMark
 import com.ofetv.core.player.OfeDesignTokens
@@ -121,17 +118,6 @@ fun MobileAppShell(
         onBackground = OfeDesignTokens.TextPrimary,
         onSurface = OfeDesignTokens.TextPrimary,
     )
-
-    // Single reusable PlayerView host across Fullscreen ↔ Portrait ↔ Tablet ↔ Mini-Player ↔ PiP!
-    val sharedVideoSurface = remember {
-        movableContentOf<Modifier, ExoPlayer?, AspectRatioMode> { mod, player, aspect ->
-            OfeVideoSurface(
-                player = player,
-                aspectRatioMode = aspect,
-                modifier = mod,
-            )
-        }
-    }
 
     var selectedTabName by rememberSaveable { mutableStateOf(MobileTab.LIVE_TV.name) }
     val selectedTab = runCatching { MobileTab.valueOf(selectedTabName) }.getOrDefault(MobileTab.LIVE_TV)
@@ -186,7 +172,11 @@ fun MobileAppShell(
                         epgPrograms = programs,
                         isRecording = libraryState.activeRecordingId != null,
                         videoSurface = { mod ->
-                            sharedVideoSurface(mod, libraryViewModel.exoPlayer, libraryState.playbackState.aspectRatioMode)
+                            OfeVideoSurface(
+                                player = libraryViewModel.exoPlayer,
+                                aspectRatioMode = libraryState.playbackState.aspectRatioMode,
+                                modifier = mod,
+                            )
                         },
                         onSelectChannel = libraryViewModel::playChannel,
                         onChangeZapFilter = libraryViewModel::setZapFilterMode,
@@ -216,7 +206,11 @@ fun MobileAppShell(
                     onSelectTab = { selectedTabName = it.name },
                     miniVideoSurface = if (active != null) {
                         { mod ->
-                            sharedVideoSurface(mod, libraryViewModel.exoPlayer, libraryState.playbackState.aspectRatioMode)
+                            OfeVideoSurface(
+                                player = libraryViewModel.exoPlayer,
+                                aspectRatioMode = libraryState.playbackState.aspectRatioMode,
+                                modifier = mod,
+                            )
                         }
                     } else null,
                     onExpandMiniPlayer = libraryViewModel::expandPlayer,

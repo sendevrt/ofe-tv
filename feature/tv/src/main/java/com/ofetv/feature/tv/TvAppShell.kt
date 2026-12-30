@@ -38,7 +38,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -76,7 +75,6 @@ import com.ofetv.core.data.update.AppUpdateChecker
 import com.ofetv.core.player.OfeBrandLogoMark
 import com.ofetv.core.player.OfeDesignTokens
 import com.ofetv.core.player.OfeVideoSurface
-import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.delay
 
 private enum class TvSection(val label: String, val icon: ImageVector) {
@@ -131,17 +129,6 @@ fun TvAppShell(
         onBackground = OfeDesignTokens.TextPrimary,
     )
 
-    // Single reusable PlayerView host so toggling Fullscreen ↔ Browse Hero Preview never flashes/recreates the surface.
-    val sharedVideoSurface = remember {
-        movableContentOf<Modifier, ExoPlayer?, com.ofetv.core.player.AspectRatioMode> { mod, player, aspect ->
-            OfeVideoSurface(
-                player = player,
-                aspectRatioMode = aspect,
-                modifier = mod,
-            )
-        }
-    }
-
     MaterialTheme(colorScheme = tvColors) {
         Surface(modifier = Modifier.fillMaxSize()) {
             val active = libraryState.activeChannel
@@ -171,7 +158,11 @@ fun TvAppShell(
                         isRecording = libraryState.activeRecordingId != null,
                         autoFrameRateEnabled = libraryState.appPreferences.autoFrameRateEnabled,
                         videoSurface = { mod ->
-                            sharedVideoSurface(mod, libraryViewModel.exoPlayer, libraryState.playbackState.aspectRatioMode)
+                            OfeVideoSurface(
+                                player = libraryViewModel.exoPlayer,
+                                aspectRatioMode = libraryState.playbackState.aspectRatioMode,
+                                modifier = mod,
+                            )
                         },
                         onSelectChannel = libraryViewModel::playChannel,
                         onChangeZapFilter = libraryViewModel::setZapFilterMode,
@@ -233,7 +224,11 @@ fun TvAppShell(
                     selectedSection = selectedSection,
                     previewVideoSurface = if (active != null) {
                         { mod ->
-                            sharedVideoSurface(mod, libraryViewModel.exoPlayer, libraryState.playbackState.aspectRatioMode)
+                            OfeVideoSurface(
+                                player = libraryViewModel.exoPlayer,
+                                aspectRatioMode = libraryState.playbackState.aspectRatioMode,
+                                modifier = mod,
+                            )
                         }
                     } else null,
                     onReturnToFullscreen = libraryViewModel::returnToFullscreenPlayer,

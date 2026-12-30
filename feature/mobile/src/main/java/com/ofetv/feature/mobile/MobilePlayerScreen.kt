@@ -223,25 +223,30 @@ fun MobilePlayerScreen(
         isFullscreenLocked = true
         overlayMode = PlayerOverlayMode.CONTROLS
         bumpInteraction()
-        if (!isExpandedWidth) {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        if (!isExpandedWidth && !inPipMode) {
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
         }
     }
 
     fun exitFullscreen() {
         isFullscreenLocked = false
         overlayMode = PlayerOverlayMode.CONTROLS
+        if (inPipMode) return
         if (!isExpandedWidth && isLandscape) {
             isPortraitExitForced = true
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT }
         } else {
             isPortraitExitForced = false
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
         }
     }
 
     // Release forced orientation lock automatically once the user physically rotates to match
-    DisposableEffect(activity, isFullscreenLocked, isPortraitExitForced) {
+    // Disabled while in Picture-in-Picture to avoid changing orientation mid-PiP transition.
+    DisposableEffect(activity, isFullscreenLocked, isPortraitExitForced, inPipMode) {
+        if (inPipMode) {
+            return@DisposableEffect onDispose {}
+        }
         val listener = object : OrientationEventListener(context) {
             override fun onOrientationChanged(orientation: Int) {
                 if (orientation == ORIENTATION_UNKNOWN) return
@@ -250,12 +255,12 @@ fun MobilePlayerScreen(
                 if (isPortraitExitForced && physicallyPortrait) {
                     isPortraitExitForced = false
                     if (activity?.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
-                        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                        runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
                     }
                 } else if (isFullscreenLocked && physicallyLandscape && !isExpandedWidth) {
                     // User physically held landscape while locked -> allow natural reverse-landscape & portrait exit
                     if (activity?.requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_FULL_USER) {
-                        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+                        runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_USER }
                     }
                 }
             }
@@ -341,22 +346,24 @@ fun MobilePlayerScreen(
     }
 
     // Manage system bars (immersive sticky mode only when truly immersive & not in PiP)
-    LaunchedEffect(isImmersive, activity) {
+    LaunchedEffect(isImmersive, inPipMode, activity) {
         val window = activity?.window ?: return@LaunchedEffect
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        if (isImmersive) {
-            controller.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            controller.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
-            controller.show(WindowInsetsCompat.Type.systemBars())
+        runCatching {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            if (isImmersive && !inPipMode) {
+                controller.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
         }
     }
 
     // Always restore orientation, system bars, PiP auto-enter, and brightness override when leaving the player
     DisposableEffect(activity) {
         onDispose {
-            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            runCatching { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 runCatching {
                     activity?.setPictureInPictureParams(
