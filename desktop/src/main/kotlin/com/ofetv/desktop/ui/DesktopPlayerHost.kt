@@ -156,19 +156,6 @@ fun DesktopPlayerHost(
             .pointerHoverIcon(if (hideCursor) BlankPointerIcon else PointerIcon.Default)
             .onPointerEvent(PointerEventType.Move) {
                 appState.revealHud()
-            }
-            .onPointerEvent(PointerEventType.Scroll) { event ->
-                val scrollY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                if (scrollY != 0f) {
-                    if (event.keyboardModifiers.isShiftPressed) {
-                        appState.zapChannel(if (scrollY > 0f) 1 else -1)
-                    } else {
-                        val delta = if (scrollY < 0f) 5 else -5
-                        appState.playerController.adjustVolume(delta)
-                        appState.showToast("Volume ${appState.playerController.state.value.volumePercent}%")
-                    }
-                    appState.revealHud()
-                }
             },
     ) {
         // Pure-Compose video canvas — never occludes Compose overlays!
@@ -177,6 +164,23 @@ fun DesktopPlayerHost(
             streamUrl = channel.streamUrl,
             modifier = Modifier
                 .fillMaxSize()
+                .onPointerEvent(PointerEventType.Scroll) { event ->
+                    // Never hijack scroll when a list overlay (Channel Drawer / Mini-Guide) is open or event was consumed.
+                    if (appState.overlayMode.suspendsAutoHide || event.changes.any { it.isConsumed }) {
+                        return@onPointerEvent
+                    }
+                    val scrollY = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                    if (scrollY != 0f) {
+                        if (event.keyboardModifiers.isShiftPressed) {
+                            appState.zapChannel(if (scrollY > 0f) 1 else -1)
+                        } else {
+                            val delta = if (scrollY < 0f) 5 else -5
+                            appState.playerController.adjustVolume(delta)
+                            appState.showToast("Volume ${appState.playerController.state.value.volumePercent}%")
+                        }
+                        appState.revealHud()
+                    }
+                }
                 .pointerInput(appState.overlayMode, appState.isFullscreen) {
                     detectTapGestures(
                         onTap = {
