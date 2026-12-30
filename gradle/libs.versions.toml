@@ -25,6 +25,8 @@ smbj = "0.13.0"
 okhttp = "4.12.0"
 coil = "2.7.0"
 posthog = "3.11.1"
+sentry = "8.8.0"
+sentryGradlePlugin = "5.5.0"
 vlcj = "4.8.3"
 
 junit = "4.13.2"
@@ -79,6 +81,9 @@ smbj = { group = "com.hierynomus", name = "smbj", version.ref = "smbj" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coil" }
 posthog-android = { group = "com.posthog", name = "posthog-android", version.ref = "posthog" }
+sentry-android = { group = "io.sentry", name = "sentry-android", version.ref = "sentry" }
+sentry-compose-android = { group = "io.sentry", name = "sentry-compose-android", version.ref = "sentry" }
+sentry-jvm = { group = "io.sentry", name = "sentry", version.ref = "sentry" }
 vlcj = { group = "uk.co.caprica", name = "vlcj", version.ref = "vlcj" }
 
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -95,3 +100,4 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }
+sentry-android-gradle = { id = "io.sentry.android.gradle", version.ref = "sentryGradlePlugin" }

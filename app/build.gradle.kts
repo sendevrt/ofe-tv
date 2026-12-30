@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
+    alias(libs.plugins.sentry.android.gradle)
 }
 
 val localKeystoreProps = Properties().apply {
@@ -40,13 +41,15 @@ android {
         applicationId = "com.ofetv.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 131
-        versionName = "1.3.1"
+        versionCode = 132
+        versionName = "1.3.2"
 
         val posthogApiKey = configProp("OFE_TV_POSTHOG_API_KEY", "posthogApiKey", "")
         val posthogHost = configProp("OFE_TV_POSTHOG_HOST", "posthogHost", "https://us.i.posthog.com")
+        val sentryDsn = configProp("OFE_TV_SENTRY_DSN_ANDROID", "sentryDsnAndroid", "")
         buildConfigField("String", "POSTHOG_API_KEY", "\"$posthogApiKey\"")
         buildConfigField("String", "POSTHOG_HOST", "\"$posthogHost\"")
+        buildConfigField("String", "SENTRY_DSN", "\"$sentryDsn\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -131,8 +134,28 @@ dependencies {
     implementation(libs.androidx.hilt.work)
     ksp(libs.androidx.hilt.compiler)
     implementation(libs.posthog.android)
+    implementation(libs.sentry.android)
+    implementation(libs.sentry.compose.android)
 
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.androidx.espresso.core)
+}
+
+sentry {
+    val hasAuthToken = !System.getenv("SENTRY_AUTH_TOKEN").isNullOrBlank()
+    org.set(System.getenv("SENTRY_ORG") ?: "")
+    projectName.set(System.getenv("SENTRY_PROJECT_ANDROID") ?: "ofe-tv-android")
+    authToken.set(System.getenv("SENTRY_AUTH_TOKEN"))
+    includeProguardMapping.set(hasAuthToken)
+    autoUploadProguardMapping.set(hasAuthToken)
+    uploadNativeSymbols.set(false)
+    autoInstallation {
+        enabled.set(false)
+    }
+    tracingInstrumentation {
+        // Use explicit privacy-scrubbed spans instead of bytecode HTTP/URL instrumentation
+        // so playlist URLs and credentials can never be captured automatically.
+        enabled.set(false)
+    }
 }

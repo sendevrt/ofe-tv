@@ -13,6 +13,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,6 +23,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -33,8 +35,11 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.LocalWindowExceptionHandlerFactory
 import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowExceptionHandler
+import androidx.compose.ui.window.WindowExceptionHandlerFactory
 import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
@@ -44,6 +49,7 @@ import com.ofetv.desktop.data.DesktopDvrRecorder
 import com.ofetv.desktop.data.DesktopLocalStorage
 import com.ofetv.desktop.data.DesktopPlaylistFetcher
 import com.ofetv.desktop.data.DesktopPostHogClient
+import com.ofetv.desktop.data.DesktopSentry
 import com.ofetv.desktop.player.DesktopPlayerController
 import com.ofetv.desktop.ui.DesktopAppState
 import com.ofetv.desktop.ui.DesktopDesignTokens
@@ -62,8 +68,22 @@ import com.ofetv.desktop.ui.DesktopVodPane
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
+@OptIn(ExperimentalComposeUiApi::class)
 fun main() {
+    DesktopSentry.initialize()
+
     application {
+        val sentryWindowExceptionHandler = remember {
+            WindowExceptionHandlerFactory { window ->
+                WindowExceptionHandler { throwable ->
+                    DesktopSentry.captureException(throwable, category = "compose_desktop_window")
+                    DesktopSentry.close()
+                    throw throwable
+                }
+            }
+        }
+
+        CompositionLocalProvider(LocalWindowExceptionHandlerFactory provides sentryWindowExceptionHandler) {
         val scope = rememberCoroutineScope()
         val okHttpClient = remember {
             OkHttpClient.Builder()
@@ -128,6 +148,7 @@ fun main() {
         Window(
             onCloseRequest = {
                 playerController.release()
+                DesktopSentry.close()
                 exitApplication()
             },
             title = "OFE TV — v${DesktopBuildConfig.VERSION_NAME}",
@@ -201,6 +222,7 @@ fun main() {
             }
 
             OfeTvDesktopRoot(appState = appState)
+        }
         }
     }
 }

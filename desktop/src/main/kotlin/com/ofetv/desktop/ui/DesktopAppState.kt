@@ -14,6 +14,7 @@ import com.ofetv.desktop.data.DesktopMediaType
 import com.ofetv.desktop.data.DesktopPlaylist
 import com.ofetv.desktop.data.DesktopPlaylistFetcher
 import com.ofetv.desktop.data.DesktopPostHogClient
+import com.ofetv.desktop.data.DesktopSentry
 import com.ofetv.desktop.data.DesktopStateStore
 import com.ofetv.desktop.player.DesktopPlayerController
 import kotlinx.coroutines.CoroutineScope
@@ -338,6 +339,8 @@ class DesktopAppState(
         scope.launch {
             isSyncing = true
             setStatus("Syncing ${playlist.name}...", autoClearMs = 0L)
+            val syncTx = DesktopSentry.startTransaction("playlist.sync", "media.sync")
+            syncTx?.setTag("playlist_type", playlist.type.name)
             runCatching {
                 val result = fetcher.syncPlaylist(playlist)
                 val resolvedEpg = playlist.epgUrl?.ifBlank { null } ?: result.discoveredEpgUrl
@@ -351,17 +354,26 @@ class DesktopAppState(
                     st.copy(playlists = nextPlaylists, channels = nextChannels)
                 }
                 val epgCount = if (!resolvedEpg.isNullOrBlank()) {
+                    val epgTx = DesktopSentry.startTransaction("epg.sync", "media.epg")
                     runCatching {
                         val parsed = fetcher.fetchEpg(resolvedEpg, playlist.customUserAgent)
                         val merged = epgByChannel + parsed
                         epgByChannel = merged
                         storage.saveEpgCache(merged)
                         parsed.values.sumOf { it.size }
+                    }.onSuccess {
+                        DesktopSentry.finishTransaction(epgTx, ok = true)
+                    }.onFailure { err ->
+                        DesktopSentry.finishTransaction(epgTx, ok = false)
+                        DesktopSentry.captureException(err, category = "epg_sync")
                     }.getOrDefault(0)
                 } else 0
                 analytics.track("playlist_added", mapOf("playlist_type" to playlist.type.name))
+                DesktopSentry.finishTransaction(syncTx, ok = true)
                 setStatus("Imported ${result.channels.size} channels and $epgCount EPG entries.")
             }.onFailure { err ->
+                DesktopSentry.finishTransaction(syncTx, ok = false)
+                DesktopSentry.captureException(err, category = "playlist_sync", extras = mapOf("playlist_type" to playlist.type.name))
                 setStatus("Sync failed: ${err.message}")
             }
             isSyncing = false

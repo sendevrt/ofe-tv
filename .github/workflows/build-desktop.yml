@@ -34,6 +34,7 @@ jobs:
         env:
           OFE_TV_POSTHOG_API_KEY: ${{ secrets.OFE_TV_POSTHOG_API_KEY }}
           OFE_TV_POSTHOG_HOST: ${{ secrets.OFE_TV_POSTHOG_HOST }}
+          OFE_TV_SENTRY_DSN_DESKTOP: ${{ secrets.OFE_TV_SENTRY_DSN_DESKTOP }}
         run: ./gradlew :desktop:packageDmg
 
       - name: Upload macOS DMG artifact
@@ -77,6 +78,7 @@ jobs:
         env:
           OFE_TV_POSTHOG_API_KEY: ${{ secrets.OFE_TV_POSTHOG_API_KEY }}
           OFE_TV_POSTHOG_HOST: ${{ secrets.OFE_TV_POSTHOG_HOST }}
+          OFE_TV_SENTRY_DSN_DESKTOP: ${{ secrets.OFE_TV_SENTRY_DSN_DESKTOP }}
         run: .\gradlew.bat :desktop:packageMsi
 
       - name: Upload Windows MSI artifact
