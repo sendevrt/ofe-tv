@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -32,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
@@ -375,6 +378,13 @@ fun DesktopPlayerHost(
                                 if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = "Favorite (B)",
                                 tint = if (isFav) accent else Color.White,
+                            )
+                        }
+                        IconButton(onClick = { appState.watchlistPickerChannel = channel; appState.bumpHud() }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = "Add to Watchlist",
+                                tint = Color.White,
                             )
                         }
                         if (!appState.isFullscreen) {
@@ -817,16 +827,34 @@ private fun DesktopQuickChannelDrawer(
                 .onFocusChanged { appState.isTextInputFocused = it.isFocused },
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            DesktopChannelFilter.entries.forEach { tab ->
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(DesktopChannelFilter.entries, key = { "flt_${it.name}" }) { tab ->
                 FilterChip(
-                    selected = appState.drawerFilter == tab,
-                    onClick = { appState.drawerFilter = tab },
+                    selected = appState.drawerWatchlistId == null && appState.drawerFilter == tab,
+                    onClick = {
+                        appState.drawerWatchlistId = null
+                        appState.drawerFilter = tab
+                    },
                     label = {
                         Text(
                             if (tab == DesktopChannelFilter.GROUP) activeChannel.groupTitle.take(12) else tab.label,
                         )
                     },
+                )
+            }
+            items(appState.watchlists, key = { "wl_${it.id}" }) { wl ->
+                FilterChip(
+                    selected = appState.drawerWatchlistId == wl.id,
+                    onClick = { appState.drawerWatchlistId = wl.id },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = desktopWatchlistIconVector(wl.icon),
+                            contentDescription = null,
+                            tint = Color(wl.colorArgb),
+                            modifier = Modifier.size(14.dp),
+                        )
+                    },
+                    label = { Text(wl.name.take(14)) },
                 )
             }
         }
@@ -899,6 +927,13 @@ private fun DesktopQuickChannelDrawer(
                                 if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = "Favorite",
                                 tint = if (isFav) accent else DesktopDesignTokens.TextMuted,
+                            )
+                        }
+                        IconButton(onClick = { appState.watchlistPickerChannel = ch }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = "Add to Watchlist",
+                                tint = DesktopDesignTokens.TextMuted,
                             )
                         }
                     }

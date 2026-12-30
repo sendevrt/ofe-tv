@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Bedtime
@@ -140,6 +141,7 @@ fun TvPlayerOverlay(
     onCycleSleepTimer: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onToggleFavorite: () -> Unit,
+    onAddToWatchlist: () -> Unit = {},
     onSelectAudio: (TrackOption) -> Unit,
     onSelectSubtitle: (TrackOption?) -> Unit,
     onOpenHomeKeepPlaying: () -> Unit,
@@ -691,6 +693,14 @@ fun TvPlayerOverlay(
                                 if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = "Favorite",
                             )
+                        }
+                        Button(onClick = onAddToWatchlist) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = "Add to Watchlist",
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("List")
                         }
                         Button(onClick = { overlayMode = PlayerOverlayMode.SETTINGS }) {
                             Icon(Icons.Default.Settings, contentDescription = "Settings")

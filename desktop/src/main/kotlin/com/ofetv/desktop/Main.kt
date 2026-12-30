@@ -53,6 +53,7 @@ import com.ofetv.desktop.data.DesktopPostHogClient
 import com.ofetv.desktop.data.DesktopSentry
 import com.ofetv.desktop.player.DesktopCastManager
 import com.ofetv.desktop.player.DesktopPlayerController
+import com.ofetv.desktop.ui.DesktopAddToWatchlistDialog
 import com.ofetv.desktop.ui.DesktopAppState
 import com.ofetv.desktop.ui.DesktopDesignTokens
 import com.ofetv.desktop.ui.DesktopDisclaimerScreen
@@ -67,6 +68,8 @@ import com.ofetv.desktop.ui.DesktopSection
 import com.ofetv.desktop.ui.DesktopSettingsPane
 import com.ofetv.desktop.ui.DesktopSidebar
 import com.ofetv.desktop.ui.DesktopVodPane
+import com.ofetv.desktop.ui.DesktopWatchlistEditorDialog
+import com.ofetv.desktop.ui.DesktopWatchlistsPane
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -311,6 +314,7 @@ private fun OfeTvDesktopRoot(appState: DesktopAppState) {
 
                             when (appState.selectedSection) {
                                 DesktopSection.LIVE_TV -> DesktopLiveTvPane(appState)
+                                DesktopSection.WATCHLISTS -> DesktopWatchlistsPane(appState)
                                 DesktopSection.EPG -> DesktopEpgPane(appState)
                                 DesktopSection.MULTIVIEW -> DesktopMultiviewPane(appState)
                                 DesktopSection.VOD -> DesktopVodPane(appState)
@@ -321,6 +325,36 @@ private fun OfeTvDesktopRoot(appState: DesktopAppState) {
                         }
                     }
                 }
+            }
+
+            appState.watchlistPickerChannel?.let { pickerCh ->
+                DesktopAddToWatchlistDialog(
+                    appState = appState,
+                    channel = pickerCh,
+                    onDismiss = { appState.watchlistPickerChannel = null },
+                )
+            }
+
+            if (appState.showCreateWatchlistDialog) {
+                DesktopWatchlistEditorDialog(
+                    appState = appState,
+                    initial = null,
+                    onDismiss = { appState.showCreateWatchlistDialog = false },
+                    onSave = { name, icon, colorArgb ->
+                        appState.createWatchlist(name, icon, colorArgb)
+                    },
+                )
+            }
+
+            appState.editingWatchlist?.let { wl ->
+                DesktopWatchlistEditorDialog(
+                    appState = appState,
+                    initial = wl,
+                    onDismiss = { appState.editingWatchlist = null },
+                    onSave = { name, icon, colorArgb ->
+                        appState.updateWatchlist(wl.id, name, icon, colorArgb)
+                    },
+                )
             }
         }
     }

@@ -9,17 +9,25 @@ import com.ofetv.core.data.db.PlaylistDao
 import com.ofetv.core.data.db.PlaylistEntity
 import com.ofetv.core.data.db.WatchHistoryDao
 import com.ofetv.core.data.db.WatchHistoryEntity
+import com.ofetv.core.data.db.WatchlistDao
+import com.ofetv.core.data.db.WatchlistEntity
+import com.ofetv.core.data.db.WatchlistItemEntity
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.model.Watchlist
+import com.ofetv.core.data.model.WatchlistColor
+import com.ofetv.core.data.model.WatchlistIcon
+import com.ofetv.core.data.parser.M3uExporter
 import com.ofetv.core.data.parser.M3uParser
 import com.ofetv.core.data.parser.StalkerPortalClient
 import com.ofetv.core.data.parser.XtreamCodesClient
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -42,6 +50,7 @@ class PlaylistRepository @Inject constructor(
     private val channelDao: ChannelDao,
     private val epgDao: EpgDao,
     private val watchHistoryDao: WatchHistoryDao,
+    private val watchlistDao: WatchlistDao,
     private val okHttpClient: OkHttpClient,
     private val m3uParser: M3uParser,
     private val xtreamCodesClient: XtreamCodesClient,
@@ -107,6 +116,143 @@ class PlaylistRepository @Inject constructor(
     suspend fun clearWatchHistory() {
         watchHistoryDao.clearAll()
     }
+
+    // ── Custom Watchlists ────────────────────────────────────────────────────────
+
+    fun observeWatchlists(): Flow<List<Watchlist>> =
+        watchlistDao.observeWatchlistsWithCount().map { list ->
+            list.map { item ->
+                Watchlist(
+                    id = item.id,
+                    name = item.name,
+                    icon = runCatching { WatchlistIcon.valueOf(item.icon) }.getOrDefault(WatchlistIcon.STAR),
+                    colorArgb = item.colorArgb,
+                    sortOrder = item.sortOrder,
+                    createdAtEpochMs = item.createdAtEpochMs,
+                    itemCount = item.itemCount,
+                )
+            }
+        }
+
+    fun observeWatchlistChannels(watchlistId: Long): Flow<List<Channel>> =
+        combine(
+            watchlistDao.observeItems(watchlistId),
+            channelDao.observeAllEnabled(),
+        ) { items, enabledChannels ->
+            val byUrl = enabledChannels.associateBy { it.streamUrl }
+            items.map { item ->
+                byUrl[item.streamUrl]?.toDomain() ?: item.toFallbackChannel()
+            }
+        }
+
+    fun observeWatchlistIdsForStream(streamUrl: String): Flow<Set<Long>> =
+        watchlistDao.observeWatchlistIdsForStream(streamUrl).map { it.toSet() }
+
+    suspend fun createWatchlist(
+        name: String,
+        icon: WatchlistIcon = WatchlistIcon.STAR,
+        colorArgb: Long = WatchlistColor.GOLD.argb,
+    ): Long {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "Watchlist name cannot be empty" }
+        val nextSort = (watchlistDao.getMaxWatchlistSortOrder() ?: -1) + 1
+        return watchlistDao.insertWatchlist(
+            WatchlistEntity(
+                name = trimmed,
+                icon = icon.name,
+                colorArgb = colorArgb,
+                sortOrder = nextSort,
+                createdAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun updateWatchlist(
+        watchlistId: Long,
+        name: String,
+        icon: WatchlistIcon,
+        colorArgb: Long,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        watchlistDao.updateWatchlist(watchlistId, trimmed, icon.name, colorArgb)
+    }
+
+    suspend fun deleteWatchlist(watchlistId: Long) {
+        watchlistDao.deleteWatchlist(watchlistId)
+    }
+
+    suspend fun addChannelToWatchlist(watchlistId: Long, channel: Channel) {
+        val nextSort = (watchlistDao.getMaxItemSortOrder(watchlistId) ?: -1) + 1
+        watchlistDao.insertItem(
+            WatchlistItemEntity(
+                watchlistId = watchlistId,
+                streamUrl = channel.streamUrl,
+                channelName = channel.name,
+                groupTitle = channel.groupTitle,
+                logoUrl = channel.logoUrl,
+                epgChannelId = channel.epgChannelId,
+                mediaType = channel.mediaType.name,
+                sortOrder = nextSort,
+                addedAtEpochMs = System.currentTimeMillis(),
+            ),
+        )
+    }
+
+    suspend fun removeChannelFromWatchlist(watchlistId: Long, streamUrl: String) {
+        watchlistDao.deleteItem(watchlistId, streamUrl)
+    }
+
+    suspend fun toggleChannelInWatchlist(watchlistId: Long, channel: Channel): Boolean {
+        val existingIds = watchlistDao.getWatchlistIdsForStream(channel.streamUrl)
+        return if (watchlistId in existingIds) {
+            watchlistDao.deleteItem(watchlistId, channel.streamUrl)
+            false
+        } else {
+            addChannelToWatchlist(watchlistId, channel)
+            true
+        }
+    }
+
+    suspend fun moveWatchlistItem(watchlistId: Long, streamUrl: String, moveUp: Boolean) {
+        val items = watchlistDao.getItems(watchlistId)
+        val idx = items.indexOfFirst { it.streamUrl == streamUrl }
+        if (idx < 0) return
+        val targetIdx = if (moveUp) idx - 1 else idx + 1
+        if (targetIdx !in items.indices) return
+        val reordered = items.toMutableList()
+        val moved = reordered.removeAt(idx)
+        reordered.add(targetIdx, moved)
+        reordered.forEachIndexed { index, item ->
+            if (item.sortOrder != index) {
+                watchlistDao.updateItemSortOrder(item.id, index)
+            }
+        }
+    }
+
+    suspend fun exportWatchlistM3u(watchlistId: Long): Pair<String, String>? {
+        val watchlist = watchlistDao.getById(watchlistId) ?: return null
+        val items = watchlistDao.getItems(watchlistId)
+        val byUrl = channelDao.getAllEnabled().associateBy { it.streamUrl }
+        val channels = items.map { item ->
+            byUrl[item.streamUrl]?.toDomain() ?: item.toFallbackChannel()
+        }
+        val fileName = M3uExporter.suggestedFileName(watchlist.name)
+        val content = M3uExporter.exportWatchlist(watchlist.name, channels)
+        return fileName to content
+    }
+
+    private fun WatchlistItemEntity.toFallbackChannel(): Channel = Channel(
+        id = -id,
+        playlistId = 0L,
+        name = channelName,
+        groupTitle = groupTitle,
+        streamUrl = streamUrl,
+        mediaType = runCatching { MediaType.valueOf(mediaType) }.getOrDefault(MediaType.LIVE),
+        logoUrl = logoUrl,
+        epgChannelId = epgChannelId,
+        sortOrder = sortOrder,
+    )
 
     fun observeEpgWindow(fromEpochMs: Long, toEpochMs: Long): Flow<Map<String, List<EpgProgram>>> =
         epgDao.observeProgramsInWindow(fromEpochMs, toEpochMs).map { entities ->

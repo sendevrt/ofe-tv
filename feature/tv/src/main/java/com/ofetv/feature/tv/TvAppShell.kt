@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
@@ -66,6 +67,7 @@ import com.ofetv.core.data.db.WatchHistoryEntity
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.model.Watchlist
 import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.preferences.BufferProfile
 import com.ofetv.core.data.preferences.DecoderMode
@@ -79,6 +81,7 @@ import kotlinx.coroutines.delay
 
 private enum class TvSection(val label: String, val icon: ImageVector) {
     LIVE_TV("Live TV", Icons.Default.LiveTv),
+    WATCHLISTS("Watchlists", Icons.AutoMirrored.Filled.PlaylistPlay),
     EPG("TV Guide", Icons.Default.CalendarMonth),
     MULTIVIEW("Multiview", Icons.Default.GridView),
     MOVIES("Movies", Icons.Default.Movie),
@@ -100,6 +103,8 @@ fun TvAppShell(
     val accentColor = Color(libraryState.appPreferences.accentTheme.primaryArgb)
     var hasAutoPlayed by remember { mutableStateOf(false) }
     var selectedSection by remember { mutableStateOf(TvSection.LIVE_TV) }
+    var showCreateWatchlistDialog by remember { mutableStateOf(false) }
+    var editingWatchlist by remember { mutableStateOf<Watchlist?>(null) }
 
     LaunchedEffect(
         disclaimerAccepted,
@@ -216,6 +221,7 @@ fun TvAppShell(
                         onCycleSleepTimer = libraryViewModel::cycleSleepTimer,
                         onCycleAspectRatio = libraryViewModel::cycleAspectRatio,
                         onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
+                        onAddToWatchlist = { libraryViewModel.openWatchlistPicker(active) },
                         onSelectAudio = libraryViewModel::selectAudioTrack,
                         onSelectSubtitle = libraryViewModel::selectSubtitleTrack,
                         onOpenHomeKeepPlaying = libraryViewModel::openBrowseKeepingPlayback,
@@ -265,6 +271,45 @@ fun TvAppShell(
                     onSyncPlaylist = libraryViewModel::syncPlaylist,
                     onTogglePlaylist = libraryViewModel::togglePlaylist,
                     onDeletePlaylist = libraryViewModel::deletePlaylist,
+                    onSelectWatchlist = libraryViewModel::selectWatchlist,
+                    onOpenWatchlistPicker = libraryViewModel::openWatchlistPicker,
+                    onCreateWatchlistClick = { showCreateWatchlistDialog = true },
+                    onEditWatchlistClick = { editingWatchlist = it },
+                    onExportWatchlistM3u = libraryViewModel::exportWatchlistM3u,
+                    onDeleteWatchlist = libraryViewModel::deleteWatchlist,
+                    onMoveWatchlistItem = libraryViewModel::moveWatchlistItem,
+                    onRemoveWatchlistItem = libraryViewModel::removeChannelFromWatchlist,
+                )
+            }
+
+            libraryState.watchlistPickerChannel?.let { pickerCh ->
+                TvAddToWatchlistDialog(
+                    channel = pickerCh,
+                    watchlists = libraryState.watchlists,
+                    memberWatchlistIds = libraryState.watchlistPickerMemberIds,
+                    onToggleWatchlist = { wlId -> libraryViewModel.toggleChannelInWatchlist(wlId, pickerCh) },
+                    onRequestCreateWatchlist = { showCreateWatchlistDialog = true },
+                    onDismiss = libraryViewModel::closeWatchlistPicker,
+                )
+            }
+
+            if (showCreateWatchlistDialog) {
+                TvWatchlistEditorDialog(
+                    initial = null,
+                    onDismiss = { showCreateWatchlistDialog = false },
+                    onSave = { name, icon, colorArgb ->
+                        libraryViewModel.createWatchlist(name, icon, colorArgb)
+                    },
+                )
+            }
+
+            editingWatchlist?.let { wl ->
+                TvWatchlistEditorDialog(
+                    initial = wl,
+                    onDismiss = { editingWatchlist = null },
+                    onSave = { name, icon, colorArgb ->
+                        libraryViewModel.updateWatchlist(wl.id, name, icon, colorArgb)
+                    },
                 )
             }
         }
@@ -382,6 +427,14 @@ private fun TvMainContent(
     onSyncPlaylist: (Long) -> Unit,
     onTogglePlaylist: (Long, Boolean) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
+    onSelectWatchlist: (Long) -> Unit,
+    onOpenWatchlistPicker: (Channel) -> Unit,
+    onCreateWatchlistClick: () -> Unit,
+    onEditWatchlistClick: (Watchlist) -> Unit,
+    onExportWatchlistM3u: (Long) -> Unit,
+    onDeleteWatchlist: (Long) -> Unit,
+    onMoveWatchlistItem: (Long, String, Boolean) -> Unit,
+    onRemoveWatchlistItem: (Long, String) -> Unit,
 ) {
     // Back in Browse: if live video is playing in the hero preview, return to fullscreen immediately.
     // Otherwise return to Live TV tab first before allowing app exit.
@@ -518,6 +571,20 @@ private fun TvMainContent(
                         onSelectGroup = onSelectGroup,
                         onPlayChannel = onPlayChannel,
                         onPlayFromHistory = onPlayFromHistory,
+                        onOpenWatchlistPicker = onOpenWatchlistPicker,
+                    )
+                }
+                TvSection.WATCHLISTS -> {
+                    TvWatchlistsPane(
+                        state = state,
+                        onSelectWatchlist = onSelectWatchlist,
+                        onCreateWatchlistClick = onCreateWatchlistClick,
+                        onEditWatchlistClick = onEditWatchlistClick,
+                        onExportWatchlistM3u = onExportWatchlistM3u,
+                        onDeleteWatchlist = onDeleteWatchlist,
+                        onPlayChannel = onPlayChannel,
+                        onMoveItem = onMoveWatchlistItem,
+                        onRemoveItem = onRemoveWatchlistItem,
                     )
                 }
                 TvSection.EPG -> {
@@ -662,6 +729,7 @@ private fun TvLiveChannelsPane(
     onSelectGroup: (String) -> Unit,
     onPlayChannel: (Channel) -> Unit,
     onPlayFromHistory: (WatchHistoryEntity) -> Unit,
+    onOpenWatchlistPicker: (Channel) -> Unit,
 ) {
     if (state.liveChannels.isEmpty()) {
         Text(
@@ -706,9 +774,14 @@ private fun TvLiveChannelsPane(
                 ?.let { state.epgByChannel[it] }
                 ?.firstOrNull { now in it.startEpochMs..it.endEpochMs }
 
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
             Button(
                 onClick = { onPlayChannel(channel) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.weight(1f),
             ) {
                 Row(
                     modifier = Modifier
@@ -744,6 +817,10 @@ private fun TvLiveChannelsPane(
                         )
                     }
                 }
+            }
+            Button(onClick = { onOpenWatchlistPicker(channel) }) {
+                Icon(Icons.AutoMirrored.Filled.PlaylistAdd, contentDescription = "Add to Watchlist")
+            }
             }
         }
     }

@@ -10,6 +10,9 @@ import com.ofetv.desktop.data.DesktopPlaylistType
 import com.ofetv.desktop.data.DesktopPostHogClient
 import com.ofetv.desktop.data.DesktopPreferences
 import com.ofetv.desktop.data.DesktopStateStore
+import com.ofetv.desktop.data.DesktopWatchlistColor
+import com.ofetv.desktop.data.DesktopWatchlistIcon
+import java.io.File
 import com.ofetv.desktop.player.DesktopCastManager
 import com.ofetv.desktop.player.DesktopPlayerController
 import com.ofetv.desktop.ui.DesktopAppState
@@ -140,6 +143,52 @@ class DesktopAppStateTest {
         assertTrue(ch2.streamUrl in state.favoriteUrls)
         state.toggleFavorite(ch2)
         assertFalse(ch2.streamUrl in state.favoriteUrls)
+
+        state.playerController.release()
+    }
+
+    @Test
+    fun `curates custom watchlists with icons colors reordering drawer filter and M3U export`() {
+        val ch1 = DesktopChannel("c1", "p1", "News 1", "News", "https://example.com/1.m3u8", channelNumber = 10)
+        val ch2 = DesktopChannel("c2", "p1", "Sports 2", "Sports", "https://example.com/2.m3u8", channelNumber = 20)
+        val ch3 = DesktopChannel("c3", "p1", "Kids 3", "Kids", "https://example.com/3.m3u8", channelNumber = 30)
+
+        val state = createSeededState(listOf(ch1, ch2, ch3))
+
+        val wl = state.createWatchlist("Weekend", DesktopWatchlistIcon.SPORTS, DesktopWatchlistColor.EMERALD.argb)
+        assertNotNull(wl)
+        val wlId = wl!!.id
+
+        assertTrue(state.toggleChannelInWatchlist(wlId, ch1))
+        assertTrue(state.toggleChannelInWatchlist(wlId, ch3))
+        assertEquals(listOf("c1", "c3"), state.channelsForWatchlist(wlId).map { it.id })
+        assertTrue(wlId in state.watchlistIdsForChannel(ch1.streamUrl))
+
+        // Reorder ch3 above ch1
+        state.moveWatchlistItem(wlId, ch3.streamUrl, moveUp = true)
+        assertEquals(listOf("c3", "c1"), state.channelsForWatchlist(wlId).map { it.id })
+
+        // Drawer filter by watchlist scopes playerChannelList
+        state.drawerWatchlistId = wlId
+        assertEquals(listOf("c3", "c1"), state.playerChannelList().map { it.id })
+
+        // Update name/icon/color
+        state.updateWatchlist(wlId, "Matchday", DesktopWatchlistIcon.BOLT, DesktopWatchlistColor.CRIMSON.argb)
+        assertEquals("Matchday", state.watchlists.first().name)
+        assertEquals(DesktopWatchlistIcon.BOLT, state.watchlists.first().icon)
+
+        // Export to M3U file
+        val outFile = File(tempFolder.newFolder(), "matchday.m3u")
+        assertTrue(state.exportWatchlistM3uToFile(wlId, outFile))
+        val m3uText = outFile.readText(Charsets.UTF_8)
+        assertTrue(m3uText.startsWith("#EXTM3U\n"))
+        assertTrue(m3uText.contains("group-title=\"Matchday\",Kids 3"))
+        assertTrue(m3uText.contains("https://example.com/3.m3u8"))
+
+        // Delete cleans up drawer filter
+        state.deleteWatchlist(wlId)
+        assertTrue(state.watchlists.isEmpty())
+        assertEquals(null, state.drawerWatchlistId)
 
         state.playerController.release()
     }

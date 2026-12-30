@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
@@ -72,6 +74,7 @@ import java.util.Locale
 
 private fun DesktopSection.icon(): ImageVector = when (this) {
     DesktopSection.LIVE_TV -> Icons.Default.Home
+    DesktopSection.WATCHLISTS -> Icons.AutoMirrored.Filled.PlaylistPlay
     DesktopSection.EPG -> Icons.Default.DateRange
     DesktopSection.MULTIVIEW -> Icons.AutoMirrored.Filled.List
     DesktopSection.VOD -> Icons.Default.PlayArrow
@@ -263,6 +266,13 @@ fun DesktopLiveTvPane(appState: DesktopAppState) {
                                 if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = "Favorite",
                                 tint = if (isFav) accent else DesktopDesignTokens.TextMuted,
+                            )
+                        }
+                        IconButton(onClick = { appState.watchlistPickerChannel = ch }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = "Add to Watchlist",
+                                tint = DesktopDesignTokens.TextMuted,
                             )
                         }
                     }

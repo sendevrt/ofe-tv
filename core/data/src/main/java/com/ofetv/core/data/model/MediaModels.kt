@@ -57,3 +57,37 @@ data class EpgProgram(
     val startEpochMs: Long,
     val endEpochMs: Long,
 )
+
+enum class WatchlistIcon(val label: String) {
+    STAR("Star"),
+    SPORTS("Sports"),
+    NEWS("News"),
+    MOVIE("Movies"),
+    TV("Live TV"),
+    MUSIC("Music"),
+    KIDS("Kids"),
+    GLOBE("World"),
+    HEART("Heart"),
+    BOLT("Trending"),
+}
+
+enum class WatchlistColor(val label: String, val argb: Long) {
+    GOLD("Gold", 0xFFF59E0B),
+    OCEAN("Ocean", 0xFF38BDF8),
+    EMERALD("Emerald", 0xFF14B8A6),
+    AMETHYST("Amethyst", 0xFFA78BFA),
+    CRIMSON("Crimson", 0xFFFB7185),
+    TERRACOTTA("Terracotta", 0xFFEA580C),
+    LIME("Lime", 0xFF84CC16),
+    ROSE("Rose", 0xFFF472B6),
+}
+
+data class Watchlist(
+    val id: Long = 0,
+    val name: String,
+    val icon: WatchlistIcon = WatchlistIcon.STAR,
+    val colorArgb: Long = WatchlistColor.GOLD.argb,
+    val sortOrder: Int = 0,
+    val createdAtEpochMs: Long = 0L,
+    val itemCount: Int = 0,
+)

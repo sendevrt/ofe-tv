@@ -97,12 +97,103 @@ data class DesktopPreferences(
 )
 
 @Serializable
+enum class DesktopWatchlistIcon(val label: String) {
+    STAR("Star"),
+    SPORTS("Sports"),
+    NEWS("News"),
+    MOVIE("Movies"),
+    TV("Live TV"),
+    MUSIC("Music"),
+    KIDS("Kids"),
+    GLOBE("World"),
+    HEART("Heart"),
+    BOLT("Trending"),
+}
+
+@Serializable
+enum class DesktopWatchlistColor(val label: String, val argb: Long) {
+    GOLD("Gold", 0xFFF59E0B),
+    OCEAN("Ocean", 0xFF38BDF8),
+    EMERALD("Emerald", 0xFF14B8A6),
+    AMETHYST("Amethyst", 0xFFA78BFA),
+    CRIMSON("Crimson", 0xFFFB7185),
+    TERRACOTTA("Terracotta", 0xFFEA580C),
+    LIME("Lime", 0xFF84CC16),
+    ROSE("Rose", 0xFFF472B6),
+}
+
+@Serializable
+data class DesktopWatchlistItem(
+    val streamUrl: String,
+    val channelName: String,
+    val groupTitle: String = "Uncategorized",
+    val logoUrl: String? = null,
+    val epgChannelId: String? = null,
+    val mediaType: DesktopMediaType = DesktopMediaType.LIVE,
+)
+
+@Serializable
+data class DesktopWatchlist(
+    val id: String,
+    val name: String,
+    val icon: DesktopWatchlistIcon = DesktopWatchlistIcon.STAR,
+    val colorArgb: Long = DesktopWatchlistColor.GOLD.argb,
+    val items: List<DesktopWatchlistItem> = emptyList(),
+    val createdAtEpochMs: Long = System.currentTimeMillis(),
+)
+
+@Serializable
 data class DesktopStateStore(
     val preferences: DesktopPreferences = DesktopPreferences(),
     val playlists: List<DesktopPlaylist> = emptyList(),
     val channels: List<DesktopChannel> = emptyList(),
     val recordings: List<DesktopRecording> = emptyList(),
+    val watchlists: List<DesktopWatchlist> = emptyList(),
 )
+
+object DesktopM3uExporter {
+    fun exportWatchlist(watchlistName: String, channels: List<DesktopChannel>): String {
+        val safeGroup = sanitizeAttr(watchlistName.ifBlank { "Watchlist" })
+        val sb = StringBuilder()
+        sb.append("#EXTM3U\n")
+        channels.forEach { channel ->
+            sb.append("#EXTINF:-1")
+            if (!channel.epgChannelId.isNullOrBlank()) {
+                sb.append(" tvg-id=\"").append(sanitizeAttr(channel.epgChannelId)).append("\"")
+            }
+            sb.append(" tvg-name=\"").append(sanitizeAttr(channel.name)).append("\"")
+            if (!channel.logoUrl.isNullOrBlank()) {
+                sb.append(" tvg-logo=\"").append(sanitizeAttr(channel.logoUrl)).append("\"")
+            }
+            sb.append(" group-title=\"").append(safeGroup).append("\"")
+            sb.append(",").append(channel.name.replace("\n", " ").replace("\r", " ")).append("\n")
+            if (!channel.userAgent.isNullOrBlank()) {
+                sb.append("#EXTVLCOPT:http-user-agent=").append(sanitizeLine(channel.userAgent)).append("\n")
+            }
+            if (!channel.referrer.isNullOrBlank()) {
+                sb.append("#EXTVLCOPT:http-referrer=").append(sanitizeLine(channel.referrer)).append("\n")
+            }
+            sb.append(sanitizeLine(channel.streamUrl)).append("\n")
+        }
+        return sb.toString()
+    }
+
+    fun suggestedFileName(watchlistName: String): String {
+        val slug = watchlistName
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+            .ifBlank { "watchlist" }
+            .take(40)
+        return "ofe-tv-$slug.m3u"
+    }
+
+    private fun sanitizeAttr(value: String): String =
+        value.replace("\"", "'").replace("\n", " ").replace("\r", " ").trim()
+
+    private fun sanitizeLine(value: String): String =
+        value.replace("\n", "").replace("\r", "").trim()
+}
 
 object DesktopPinHasher {
     private const val PIN_SALT = "ofe_tv_parental_v1:"

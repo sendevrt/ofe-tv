@@ -12,6 +12,8 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.model.WatchlistColor
+import com.ofetv.core.data.model.WatchlistIcon
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "playlists")
@@ -110,6 +112,55 @@ data class WatchHistoryEntity(
     val watchedAtEpochMs: Long = System.currentTimeMillis(),
 )
 
+@Entity(tableName = "watchlists")
+data class WatchlistEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val icon: String = WatchlistIcon.STAR.name,
+    val colorArgb: Long = WatchlistColor.GOLD.argb,
+    val sortOrder: Int = 0,
+    val createdAtEpochMs: Long = System.currentTimeMillis(),
+)
+
+@Entity(
+    tableName = "watchlist_items",
+    foreignKeys = [
+        ForeignKey(
+            entity = WatchlistEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["watchlistId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["watchlistId"]),
+        Index(value = ["streamUrl"]),
+        Index(value = ["watchlistId", "streamUrl"], unique = true),
+    ],
+)
+data class WatchlistItemEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val watchlistId: Long,
+    val streamUrl: String,
+    val channelName: String,
+    val groupTitle: String = "Uncategorized",
+    val logoUrl: String? = null,
+    val epgChannelId: String? = null,
+    val mediaType: String = MediaType.LIVE.name,
+    val sortOrder: Int = 0,
+    val addedAtEpochMs: Long = System.currentTimeMillis(),
+)
+
+data class WatchlistWithCount(
+    val id: Long,
+    val name: String,
+    val icon: String,
+    val colorArgb: Long,
+    val sortOrder: Int,
+    val createdAtEpochMs: Long,
+    val itemCount: Int,
+)
+
 data class PlaylistWithCount(
     val id: Long,
     val name: String,
@@ -165,6 +216,20 @@ interface ChannelDao {
             "ORDER BY c.sortOrder ASC, c.channelNumber ASC, c.name ASC",
     )
     fun observeVisibleByType(mediaType: String = MediaType.LIVE.name): Flow<List<ChannelEntity>>
+
+    @Query(
+        "SELECT c.* FROM channels c " +
+            "INNER JOIN playlists p ON p.id = c.playlistId " +
+            "WHERE p.isEnabled = 1",
+    )
+    fun observeAllEnabled(): Flow<List<ChannelEntity>>
+
+    @Query(
+        "SELECT c.* FROM channels c " +
+            "INNER JOIN playlists p ON p.id = c.playlistId " +
+            "WHERE p.isEnabled = 1",
+    )
+    suspend fun getAllEnabled(): List<ChannelEntity>
 
     @Query(
         "SELECT DISTINCT c.groupTitle FROM channels c " +
@@ -283,6 +348,60 @@ interface WatchHistoryDao {
     suspend fun clearAll()
 }
 
+@Dao
+interface WatchlistDao {
+    @Query(
+        "SELECT w.*, COUNT(wi.id) AS itemCount " +
+            "FROM watchlists w " +
+            "LEFT JOIN watchlist_items wi ON wi.watchlistId = w.id " +
+            "GROUP BY w.id " +
+            "ORDER BY w.sortOrder ASC, w.createdAtEpochMs ASC",
+    )
+    fun observeWatchlistsWithCount(): Flow<List<WatchlistWithCount>>
+
+    @Query("SELECT * FROM watchlists ORDER BY sortOrder ASC, createdAtEpochMs ASC")
+    suspend fun getAllWatchlists(): List<WatchlistEntity>
+
+    @Query("SELECT * FROM watchlists WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): WatchlistEntity?
+
+    @Query("SELECT MAX(sortOrder) FROM watchlists")
+    suspend fun getMaxWatchlistSortOrder(): Int?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertWatchlist(watchlist: WatchlistEntity): Long
+
+    @Query("UPDATE watchlists SET name = :name, icon = :icon, colorArgb = :colorArgb WHERE id = :id")
+    suspend fun updateWatchlist(id: Long, name: String, icon: String, colorArgb: Long)
+
+    @Query("DELETE FROM watchlists WHERE id = :id")
+    suspend fun deleteWatchlist(id: Long)
+
+    @Query("SELECT * FROM watchlist_items WHERE watchlistId = :watchlistId ORDER BY sortOrder ASC, addedAtEpochMs ASC")
+    fun observeItems(watchlistId: Long): Flow<List<WatchlistItemEntity>>
+
+    @Query("SELECT * FROM watchlist_items WHERE watchlistId = :watchlistId ORDER BY sortOrder ASC, addedAtEpochMs ASC")
+    suspend fun getItems(watchlistId: Long): List<WatchlistItemEntity>
+
+    @Query("SELECT watchlistId FROM watchlist_items WHERE streamUrl = :streamUrl")
+    fun observeWatchlistIdsForStream(streamUrl: String): Flow<List<Long>>
+
+    @Query("SELECT watchlistId FROM watchlist_items WHERE streamUrl = :streamUrl")
+    suspend fun getWatchlistIdsForStream(streamUrl: String): List<Long>
+
+    @Query("SELECT MAX(sortOrder) FROM watchlist_items WHERE watchlistId = :watchlistId")
+    suspend fun getMaxItemSortOrder(watchlistId: Long): Int?
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertItem(item: WatchlistItemEntity): Long
+
+    @Query("DELETE FROM watchlist_items WHERE watchlistId = :watchlistId AND streamUrl = :streamUrl")
+    suspend fun deleteItem(watchlistId: Long, streamUrl: String)
+
+    @Query("UPDATE watchlist_items SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun updateItemSortOrder(id: Long, sortOrder: Int)
+}
+
 @Database(
     entities = [
         PlaylistEntity::class,
@@ -290,8 +409,10 @@ interface WatchHistoryDao {
         EpgProgramEntity::class,
         RecordingEntity::class,
         WatchHistoryEntity::class,
+        WatchlistEntity::class,
+        WatchlistItemEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class OfeTvDatabase : RoomDatabase() {
@@ -300,4 +421,5 @@ abstract class OfeTvDatabase : RoomDatabase() {
     abstract fun epgDao(): EpgDao
     abstract fun recordingDao(): RecordingDao
     abstract fun watchHistoryDao(): WatchHistoryDao
+    abstract fun watchlistDao(): WatchlistDao
 }

@@ -10,12 +10,19 @@ import com.ofetv.desktop.data.DesktopChannel
 import com.ofetv.desktop.data.DesktopDvrRecorder
 import com.ofetv.desktop.data.DesktopEpgProgram
 import com.ofetv.desktop.data.DesktopLocalStorage
+import com.ofetv.desktop.data.DesktopM3uExporter
 import com.ofetv.desktop.data.DesktopMediaType
 import com.ofetv.desktop.data.DesktopPlaylist
 import com.ofetv.desktop.data.DesktopPlaylistFetcher
 import com.ofetv.desktop.data.DesktopPostHogClient
 import com.ofetv.desktop.data.DesktopSentry
 import com.ofetv.desktop.data.DesktopStateStore
+import com.ofetv.desktop.data.DesktopWatchlist
+import com.ofetv.desktop.data.DesktopWatchlistColor
+import com.ofetv.desktop.data.DesktopWatchlistIcon
+import com.ofetv.desktop.data.DesktopWatchlistItem
+import java.io.File
+import java.util.UUID
 import com.ofetv.desktop.player.CastProtocol
 import com.ofetv.desktop.player.DesktopCastDevice
 import com.ofetv.desktop.player.DesktopCastManager
@@ -27,6 +34,7 @@ import kotlinx.coroutines.launch
 
 enum class DesktopSection(val label: String) {
     LIVE_TV("Live TV"),
+    WATCHLISTS("Watchlists"),
     EPG("TV Guide"),
     MULTIVIEW("Multiview"),
     VOD("Movies & Series"),
@@ -109,7 +117,13 @@ class DesktopAppState(
         private set
 
     var drawerFilter by mutableStateOf(DesktopChannelFilter.ALL)
+    var drawerWatchlistId by mutableStateOf<String?>(null)
     var drawerSearch by mutableStateOf("")
+
+    var selectedWatchlistId by mutableStateOf<String?>(null)
+    var watchlistPickerChannel by mutableStateOf<DesktopChannel?>(null)
+    var showCreateWatchlistDialog by mutableStateOf(false)
+    var editingWatchlist by mutableStateOf<DesktopWatchlist?>(null)
 
     /** Number-entry OSD buffer for direct channel tuning. */
     var numberTuneDigits by mutableStateOf("")
@@ -169,20 +183,203 @@ class DesktopAppState(
 
     /** Unified channel list used identically by zapping and the quick channel drawer. */
     fun playerChannelList(query: String = ""): List<DesktopChannel> {
-        val favs = favoriteUrls
-        val curGroup = activeChannel?.groupTitle
         val trimmed = query.trim()
-        return liveChannels.filter { ch ->
-            val matchesFilter = when (drawerFilter) {
-                DesktopChannelFilter.ALL -> true
-                DesktopChannelFilter.FAVORITES -> ch.streamUrl in favs
-                DesktopChannelFilter.GROUP -> curGroup.isNullOrBlank() || ch.groupTitle == curGroup
+        val wlId = drawerWatchlistId
+        val base = if (wlId != null) {
+            channelsForWatchlist(wlId)
+        } else {
+            val favs = favoriteUrls
+            val curGroup = activeChannel?.groupTitle
+            liveChannels.filter { ch ->
+                when (drawerFilter) {
+                    DesktopChannelFilter.ALL -> true
+                    DesktopChannelFilter.FAVORITES -> ch.streamUrl in favs
+                    DesktopChannelFilter.GROUP -> curGroup.isNullOrBlank() || ch.groupTitle == curGroup
+                }
             }
-            val matchesQuery = trimmed.isEmpty() ||
+        }
+        return base.filter { ch ->
+            trimmed.isEmpty() ||
                 ch.name.contains(trimmed, ignoreCase = true) ||
                 ch.groupTitle.contains(trimmed, ignoreCase = true) ||
                 ch.channelNumber.toString().contains(trimmed)
-            matchesFilter && matchesQuery
+        }
+    }
+
+    // ── Custom Watchlists ────────────────────────────────────────────────────────
+
+    val watchlists: List<DesktopWatchlist>
+        get() = store.watchlists
+
+    fun channelsForWatchlist(watchlistId: String): List<DesktopChannel> {
+        val wl = store.watchlists.firstOrNull { it.id == watchlistId } ?: return emptyList()
+        val enabledIds = store.playlists.filter { it.isEnabled }.map { it.id }.toSet()
+        val liveByUrl = store.channels
+            .filter { it.playlistId in enabledIds }
+            .associateBy { it.streamUrl }
+        return wl.items.map { item ->
+            liveByUrl[item.streamUrl] ?: DesktopChannel(
+                id = "wl_${wl.id}_${item.streamUrl.hashCode()}",
+                playlistId = "",
+                name = item.channelName,
+                groupTitle = item.groupTitle,
+                streamUrl = item.streamUrl,
+                mediaType = item.mediaType,
+                logoUrl = item.logoUrl,
+                epgChannelId = item.epgChannelId,
+            )
+        }
+    }
+
+    fun watchlistIdsForChannel(streamUrl: String): Set<String> =
+        store.watchlists
+            .filter { wl -> wl.items.any { it.streamUrl == streamUrl } }
+            .map { it.id }
+            .toSet()
+
+    fun createWatchlist(
+        name: String,
+        icon: DesktopWatchlistIcon = DesktopWatchlistIcon.STAR,
+        colorArgb: Long = DesktopWatchlistColor.GOLD.argb,
+    ): DesktopWatchlist? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return null
+        val initialItems = watchlistPickerChannel?.let { ch ->
+            listOf(
+                DesktopWatchlistItem(
+                    streamUrl = ch.streamUrl,
+                    channelName = ch.name,
+                    groupTitle = ch.groupTitle,
+                    logoUrl = ch.logoUrl,
+                    epgChannelId = ch.epgChannelId,
+                    mediaType = ch.mediaType,
+                ),
+            )
+        }.orEmpty()
+        val created = DesktopWatchlist(
+            id = UUID.randomUUID().toString(),
+            name = trimmed,
+            icon = icon,
+            colorArgb = colorArgb,
+            items = initialItems,
+        )
+        updateStore { it.copy(watchlists = it.watchlists + created) }
+        selectedWatchlistId = created.id
+        analytics.track("feature_used", mapOf("feature" to "watchlist_created"))
+        setStatus("Created watchlist \"$trimmed\".")
+        return created
+    }
+
+    fun updateWatchlist(
+        watchlistId: String,
+        name: String,
+        icon: DesktopWatchlistIcon,
+        colorArgb: Long,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        updateStore { s ->
+            s.copy(
+                watchlists = s.watchlists.map { wl ->
+                    if (wl.id == watchlistId) wl.copy(name = trimmed, icon = icon, colorArgb = colorArgb) else wl
+                },
+            )
+        }
+        setStatus("Updated watchlist \"$trimmed\".")
+    }
+
+    fun deleteWatchlist(watchlistId: String) {
+        val remaining = store.watchlists.filterNot { it.id == watchlistId }
+        if (selectedWatchlistId == watchlistId) {
+            selectedWatchlistId = remaining.firstOrNull()?.id
+        }
+        if (drawerWatchlistId == watchlistId) {
+            drawerWatchlistId = null
+        }
+        updateStore { it.copy(watchlists = remaining) }
+        setStatus("Watchlist deleted.")
+    }
+
+    fun toggleChannelInWatchlist(watchlistId: String, channel: DesktopChannel): Boolean {
+        var added = false
+        val updated = store.watchlists.map { wl ->
+            if (wl.id != watchlistId) {
+                wl
+            } else if (wl.items.any { it.streamUrl == channel.streamUrl }) {
+                added = false
+                wl.copy(items = wl.items.filterNot { it.streamUrl == channel.streamUrl })
+            } else {
+                added = true
+                wl.copy(
+                    items = wl.items + DesktopWatchlistItem(
+                        streamUrl = channel.streamUrl,
+                        channelName = channel.name,
+                        groupTitle = channel.groupTitle,
+                        logoUrl = channel.logoUrl,
+                        epgChannelId = channel.epgChannelId,
+                        mediaType = channel.mediaType,
+                    ),
+                )
+            }
+        }
+        updateStore { it.copy(watchlists = updated) }
+        if (added) {
+            analytics.track("feature_used", mapOf("feature" to "watchlist_item_added"))
+        }
+        return added
+    }
+
+    fun removeChannelFromWatchlist(watchlistId: String, streamUrl: String) {
+        updateStore { s ->
+            s.copy(
+                watchlists = s.watchlists.map { wl ->
+                    if (wl.id == watchlistId) {
+                        wl.copy(items = wl.items.filterNot { it.streamUrl == streamUrl })
+                    } else {
+                        wl
+                    }
+                },
+            )
+        }
+    }
+
+    fun moveWatchlistItem(watchlistId: String, streamUrl: String, moveUp: Boolean) {
+        updateStore { s ->
+            s.copy(
+                watchlists = s.watchlists.map { wl ->
+                    if (wl.id != watchlistId) return@map wl
+                    val idx = wl.items.indexOfFirst { it.streamUrl == streamUrl }
+                    val targetIdx = if (moveUp) idx - 1 else idx + 1
+                    if (idx < 0 || targetIdx !in wl.items.indices) return@map wl
+                    val mutable = wl.items.toMutableList()
+                    val moved = mutable.removeAt(idx)
+                    mutable.add(targetIdx, moved)
+                    wl.copy(items = mutable)
+                },
+            )
+        }
+    }
+
+    fun buildWatchlistM3u(watchlistId: String): Pair<String, String>? {
+        val wl = store.watchlists.firstOrNull { it.id == watchlistId } ?: return null
+        val channels = channelsForWatchlist(watchlistId)
+        val fileName = DesktopM3uExporter.suggestedFileName(wl.name)
+        val content = DesktopM3uExporter.exportWatchlist(wl.name, channels)
+        return fileName to content
+    }
+
+    fun exportWatchlistM3uToFile(watchlistId: String, targetFile: File): Boolean {
+        val (_, content) = buildWatchlistM3u(watchlistId) ?: return false
+        return runCatching {
+            targetFile.parentFile?.mkdirs()
+            targetFile.writeText(content, Charsets.UTF_8)
+            analytics.track("feature_used", mapOf("feature" to "watchlist_m3u_export"))
+            setStatus("Exported M3U to ${targetFile.absolutePath}")
+            showToast("Exported ${targetFile.name}")
+            true
+        }.getOrElse { err ->
+            setStatus("Export failed: ${err.message}")
+            false
         }
     }
 

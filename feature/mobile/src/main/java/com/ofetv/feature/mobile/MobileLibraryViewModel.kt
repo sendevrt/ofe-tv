@@ -13,6 +13,9 @@ import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.model.Watchlist
+import com.ofetv.core.data.model.WatchlistColor
+import com.ofetv.core.data.model.WatchlistIcon
 import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.preferences.AppPreferences
 import com.ofetv.core.data.preferences.UserPreferencesRepository
@@ -50,6 +53,11 @@ data class MobileLibraryUiState(
     val series: List<Channel> = emptyList(),
     val groups: List<String> = emptyList(),
     val selectedGroup: String = GROUP_ALL,
+    val watchlists: List<Watchlist> = emptyList(),
+    val selectedWatchlistId: Long? = null,
+    val selectedWatchlistChannels: List<Channel> = emptyList(),
+    val watchlistPickerChannel: Channel? = null,
+    val watchlistPickerMemberIds: Set<Long> = emptySet(),
     val searchQuery: String = "",
     val searchResults: List<Channel> = emptyList(),
     val epgByChannel: Map<String, List<EpgProgram>> = emptyMap(),
@@ -120,6 +128,8 @@ class MobileLibraryViewModel @Inject constructor(
     private val syncing = MutableStateFlow(false)
     private val statusMessage = MutableStateFlow<String?>(null)
     private val selectedGroup = MutableStateFlow(MobileLibraryUiState.GROUP_ALL)
+    private val selectedWatchlistId = MutableStateFlow<Long?>(null)
+    private val watchlistPickerChannel = MutableStateFlow<Channel?>(null)
     private val searchQuery = MutableStateFlow("")
     private val activeChannel = MutableStateFlow<Channel?>(null)
     private val previousChannel = MutableStateFlow<Channel?>(null)
@@ -136,6 +146,24 @@ class MobileLibraryViewModel @Inject constructor(
 
     private val searchResultsFlow = searchQuery.flatMapLatest { query ->
         if (query.isBlank()) flowOf(emptyList()) else playlistRepository.searchChannels(query)
+    }
+
+    private val selectedWatchlistChannelsFlow = selectedWatchlistId.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else playlistRepository.observeWatchlistChannels(id)
+    }
+
+    private val pickerMemberIdsFlow = watchlistPickerChannel.flatMapLatest { ch ->
+        if (ch == null) flowOf(emptySet()) else playlistRepository.observeWatchlistIdsForStream(ch.streamUrl)
+    }
+
+    private val watchlistFlow = combine(
+        playlistRepository.observeWatchlists(),
+        selectedWatchlistId,
+        selectedWatchlistChannelsFlow,
+        watchlistPickerChannel,
+        pickerMemberIdsFlow,
+    ) { lists, selId, selChannels, pickerCh, pickerIds ->
+        WatchlistSnapshot(lists, selId, selChannels, pickerCh, pickerIds)
     }
 
     private val catalogFlow = combine(
@@ -179,8 +207,12 @@ class MobileLibraryViewModel @Inject constructor(
         epgAndSearchFlow,
         dvrAndPrefsFlow,
         playerSessionFlow,
-        combine(syncing, statusMessage, updateInfo) { s, m, u -> Triple(s, m, u) },
-    ) { catalog, epgSearch, (recs, recId, prefs), session, (isSyncing, status, update) ->
+        combine(
+            combine(syncing, statusMessage, updateInfo) { s, m, u -> Triple(s, m, u) },
+            watchlistFlow,
+        ) { meta, wl -> meta to wl },
+    ) { catalog, epgSearch, (recs, recId, prefs), session, (meta, wl) ->
+        val (isSyncing, status, update) = meta
         MobileLibraryUiState(
             playlists = catalog.playlists,
             liveChannels = catalog.live,
@@ -188,6 +220,11 @@ class MobileLibraryViewModel @Inject constructor(
             series = catalog.series,
             groups = catalog.groups,
             selectedGroup = epgSearch.selectedGroup,
+            watchlists = wl.watchlists,
+            selectedWatchlistId = wl.selectedWatchlistId,
+            selectedWatchlistChannels = wl.selectedWatchlistChannels,
+            watchlistPickerChannel = wl.pickerChannel,
+            watchlistPickerMemberIds = wl.pickerMemberIds,
             searchQuery = epgSearch.searchQuery,
             searchResults = epgSearch.searchResults,
             epgByChannel = epgSearch.epgByChannel,
@@ -211,7 +248,98 @@ class MobileLibraryViewModel @Inject constructor(
     )
 
     fun selectGroup(group: String) {
+        selectedWatchlistId.value = null
         selectedGroup.value = group
+    }
+
+    fun selectWatchlist(watchlistId: Long?) {
+        selectedWatchlistId.value = watchlistId
+    }
+
+    fun openWatchlistPicker(channel: Channel) {
+        watchlistPickerChannel.value = channel
+    }
+
+    fun closeWatchlistPicker() {
+        watchlistPickerChannel.value = null
+    }
+
+    fun createWatchlist(
+        name: String,
+        icon: WatchlistIcon = WatchlistIcon.STAR,
+        colorArgb: Long = WatchlistColor.GOLD.argb,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val newId = playlistRepository.createWatchlist(trimmed, icon, colorArgb)
+            watchlistPickerChannel.value?.let { ch ->
+                playlistRepository.addChannelToWatchlist(newId, ch)
+            }
+            analyticsTracker.trackFeatureUsed("watchlist_created", "mobile")
+            statusMessage.value = "Created watchlist \"$trimmed\"."
+        }
+    }
+
+    fun updateWatchlist(
+        watchlistId: Long,
+        name: String,
+        icon: WatchlistIcon,
+        colorArgb: Long,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            playlistRepository.updateWatchlist(watchlistId, trimmed, icon, colorArgb)
+            statusMessage.value = "Updated watchlist \"$trimmed\"."
+        }
+    }
+
+    fun deleteWatchlist(watchlistId: Long) {
+        viewModelScope.launch {
+            if (selectedWatchlistId.value == watchlistId) {
+                selectedWatchlistId.value = null
+            }
+            playlistRepository.deleteWatchlist(watchlistId)
+            statusMessage.value = "Watchlist deleted."
+        }
+    }
+
+    fun toggleChannelInWatchlist(watchlistId: Long, channel: Channel) {
+        viewModelScope.launch {
+            val added = playlistRepository.toggleChannelInWatchlist(watchlistId, channel)
+            if (added) {
+                analyticsTracker.trackFeatureUsed("watchlist_item_added", "mobile")
+            }
+        }
+    }
+
+    fun removeChannelFromWatchlist(watchlistId: Long, streamUrl: String) {
+        viewModelScope.launch {
+            playlistRepository.removeChannelFromWatchlist(watchlistId, streamUrl)
+        }
+    }
+
+    fun moveWatchlistItem(watchlistId: Long, streamUrl: String, moveUp: Boolean) {
+        viewModelScope.launch {
+            playlistRepository.moveWatchlistItem(watchlistId, streamUrl, moveUp)
+        }
+    }
+
+    fun exportWatchlistM3u(watchlistId: Long, onReady: (fileName: String, content: String) -> Unit) {
+        viewModelScope.launch {
+            val exported = playlistRepository.exportWatchlistM3u(watchlistId)
+            if (exported == null) {
+                statusMessage.value = "Watchlist not found."
+            } else {
+                analyticsTracker.trackFeatureUsed("watchlist_m3u_export", "mobile")
+                onReady(exported.first, exported.second)
+            }
+        }
+    }
+
+    fun setStatusMessage(message: String) {
+        statusMessage.value = message
     }
 
     fun updateSearchQuery(query: String) {
@@ -503,5 +631,13 @@ class MobileLibraryViewModel @Inject constructor(
         val selectedGroup: String,
         val searchQuery: String,
         val searchResults: List<Channel>,
+    )
+
+    private data class WatchlistSnapshot(
+        val watchlists: List<Watchlist>,
+        val selectedWatchlistId: Long?,
+        val selectedWatchlistChannels: List<Channel>,
+        val pickerChannel: Channel?,
+        val pickerMemberIds: Set<Long>,
     )
 }

@@ -1,5 +1,8 @@
 package com.ofetv.feature.mobile
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -58,14 +62,19 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,6 +83,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.exoplayer.ExoPlayer
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.model.Watchlist
+import com.ofetv.core.data.model.WatchlistIcon
 import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.update.AppUpdateChecker
 import com.ofetv.core.player.AspectRatioMode
@@ -125,6 +136,35 @@ fun MobileAppShell(
     var selectedTabName by rememberSaveable { mutableStateOf(MobileTab.LIVE_TV.name) }
     val selectedTab = runCatching { MobileTab.valueOf(selectedTabName) }.getOrDefault(MobileTab.LIVE_TV)
     val inPipMode = LocalInPictureInPictureMode.current
+    val context = LocalContext.current
+
+    var editingWatchlist by remember { mutableStateOf<Watchlist?>(null) }
+    var showCreateWatchlistDialog by remember { mutableStateOf(false) }
+    var pendingExportM3uContent by remember { mutableStateOf<String?>(null) }
+    val ioScope = rememberCoroutineScope()
+
+    val saveM3uLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
+    ) { uri ->
+        val content = pendingExportM3uContent
+        pendingExportM3uContent = null
+        if (uri != null && content != null) {
+            ioScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(content.toByteArray(Charsets.UTF_8))
+                        } ?: error("Unable to open destination file")
+                    }
+                }
+                result.onSuccess {
+                    libraryViewModel.setStatusMessage("Exported watchlist .m3u successfully.")
+                }.onFailure { err ->
+                    libraryViewModel.setStatusMessage("Export failed: ${err.message ?: "Unknown error"}")
+                }
+            }
+        }
+    }
 
     MaterialTheme(colorScheme = colorScheme) {
         Surface(
@@ -163,6 +203,7 @@ fun MobileAppShell(
                         onCycleAspectRatio = libraryViewModel::cycleAspectRatio,
                         onSetAspectRatioMode = libraryViewModel::setAspectRatioMode,
                         onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
+                        onAddToWatchlist = { libraryViewModel.openWatchlistPicker(active) },
                         onSelectAudio = libraryViewModel::selectAudioTrack,
                         onSelectSubtitle = libraryViewModel::selectSubtitleTrack,
                         onMinimizeToMiniPlayer = libraryViewModel::minimizePlayer,
@@ -183,6 +224,26 @@ fun MobileAppShell(
                     onZapNext = libraryViewModel::zapNext,
                     onStopMiniPlayer = libraryViewModel::stopPlayback,
                     onSelectGroup = libraryViewModel::selectGroup,
+                    onSelectWatchlist = libraryViewModel::selectWatchlist,
+                    onOpenWatchlistPicker = libraryViewModel::openWatchlistPicker,
+                    onCreateWatchlistClick = { showCreateWatchlistDialog = true },
+                    onEditWatchlistClick = { editingWatchlist = it },
+                    onMoveWatchlistItem = libraryViewModel::moveWatchlistItem,
+                    onRemoveWatchlistItem = libraryViewModel::removeChannelFromWatchlist,
+                    onDeleteWatchlist = libraryViewModel::deleteWatchlist,
+                    onExportWatchlistM3u = { watchlistId ->
+                        libraryViewModel.exportWatchlistM3u(watchlistId) { fileName, content ->
+                            pendingExportM3uContent = content
+                            runCatching { saveM3uLauncher.launch(fileName) }.onFailure {
+                                val share = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_SUBJECT, fileName)
+                                    putExtra(Intent.EXTRA_TEXT, content)
+                                }
+                                runCatching { context.startActivity(Intent.createChooser(share, "Export $fileName")) }
+                            }
+                        }
+                    },
                     onSearchQueryChange = libraryViewModel::updateSearchQuery,
                     onPlayChannel = libraryViewModel::playChannel,
                     onAddPlaylist = libraryViewModel::addAndSyncPlaylist,
@@ -194,6 +255,37 @@ fun MobileAppShell(
                     onExportBackup = libraryViewModel::exportBackup,
                     onCheckForUpdates = libraryViewModel::checkForUpdates,
                     onInstallUpdate = libraryViewModel::installAvailableUpdate,
+                )
+            }
+
+            libraryState.watchlistPickerChannel?.let { pickerCh ->
+                MobileAddToWatchlistDialog(
+                    channel = pickerCh,
+                    watchlists = libraryState.watchlists,
+                    memberWatchlistIds = libraryState.watchlistPickerMemberIds,
+                    onToggleWatchlist = { wlId -> libraryViewModel.toggleChannelInWatchlist(wlId, pickerCh) },
+                    onRequestCreateWatchlist = { showCreateWatchlistDialog = true },
+                    onDismiss = libraryViewModel::closeWatchlistPicker,
+                )
+            }
+
+            if (showCreateWatchlistDialog) {
+                MobileWatchlistEditorDialog(
+                    initial = null,
+                    onDismiss = { showCreateWatchlistDialog = false },
+                    onSave = { name, icon, colorArgb ->
+                        libraryViewModel.createWatchlist(name, icon, colorArgb)
+                    },
+                )
+            }
+
+            editingWatchlist?.let { wl ->
+                MobileWatchlistEditorDialog(
+                    initial = wl,
+                    onDismiss = { editingWatchlist = null },
+                    onSave = { name, icon, colorArgb ->
+                        libraryViewModel.updateWatchlist(wl.id, name, icon, colorArgb)
+                    },
                 )
             }
         }
@@ -272,6 +364,14 @@ private fun MobileMainContent(
     onZapNext: () -> Unit,
     onStopMiniPlayer: () -> Unit,
     onSelectGroup: (String) -> Unit,
+    onSelectWatchlist: (Long?) -> Unit,
+    onOpenWatchlistPicker: (Channel) -> Unit,
+    onCreateWatchlistClick: () -> Unit,
+    onEditWatchlistClick: (Watchlist) -> Unit,
+    onMoveWatchlistItem: (Long, String, Boolean) -> Unit,
+    onRemoveWatchlistItem: (Long, String) -> Unit,
+    onDeleteWatchlist: (Long) -> Unit,
+    onExportWatchlistM3u: (Long) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onPlayChannel: (Channel) -> Unit,
     onAddPlaylist: (String, PlaylistType, String, String?, String?, String?, String?) -> Unit,
@@ -427,6 +527,15 @@ private fun MobileMainContent(
                     )
                 }
                 MobileTab.LIVE_TV -> {
+                    state.statusMessage?.let { msg ->
+                        Text(
+                            text = msg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     if (state.liveChannels.isEmpty()) {
                         Text(
                             text = "No playlists configured yet. Tap Playlists to add an M3U, Xtream Codes, or Stalker source.",
@@ -445,15 +554,58 @@ private fun MobileMainContent(
 
                         val groups = listOf(MobileLibraryUiState.GROUP_ALL, MobileLibraryUiState.GROUP_FAVORITES) + state.groups
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(groups, key = { it }) { group ->
+                            items(groups, key = { "grp_$it" }) { group ->
                                 FilterChip(
-                                    selected = state.selectedGroup == group,
+                                    selected = state.selectedWatchlistId == null && state.selectedGroup == group,
                                     onClick = { onSelectGroup(group) },
                                     label = { Text(group) },
                                 )
                             }
+                            items(state.watchlists, key = { "wl_${it.id}" }) { wl ->
+                                val wlColor = Color(wl.colorArgb)
+                                FilterChip(
+                                    selected = state.selectedWatchlistId == wl.id,
+                                    onClick = { onSelectWatchlist(wl.id) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = watchlistIconVector(wl.icon),
+                                            contentDescription = null,
+                                            tint = wlColor,
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                    label = { Text("${wl.name} (${wl.itemCount})") },
+                                )
+                            }
+                            item(key = "wl_new") {
+                                FilterChip(
+                                    selected = false,
+                                    onClick = onCreateWatchlistClick,
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = "New Watchlist",
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                    },
+                                    label = { Text("New List") },
+                                )
+                            }
                         }
 
+                        val activeWatchlist = state.watchlists.firstOrNull { it.id == state.selectedWatchlistId }
+                        if (activeWatchlist != null && state.searchQuery.isBlank()) {
+                            MobileSelectedWatchlistView(
+                                watchlist = activeWatchlist,
+                                channels = state.selectedWatchlistChannels,
+                                onPlayChannel = onPlayChannel,
+                                onMoveItem = { url, up -> onMoveWatchlistItem(activeWatchlist.id, url, up) },
+                                onRemoveItem = { url -> onRemoveWatchlistItem(activeWatchlist.id, url) },
+                                onEditWatchlist = { onEditWatchlistClick(activeWatchlist) },
+                                onExportM3u = { onExportWatchlistM3u(activeWatchlist.id) },
+                                onDeleteWatchlist = { onDeleteWatchlist(activeWatchlist.id) },
+                            )
+                        } else {
                         val now = System.currentTimeMillis()
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(state.filteredLiveChannels, key = { it.id }) { channel ->
@@ -499,9 +651,17 @@ private fun MobileMainContent(
                                                 tint = MaterialTheme.colorScheme.primary,
                                             )
                                         }
+                                        IconButton(onClick = { onOpenWatchlistPicker(channel) }) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                                contentDescription = "Add to Watchlist",
+                                                tint = Color(0xFF94A3B8),
+                                            )
+                                        }
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }

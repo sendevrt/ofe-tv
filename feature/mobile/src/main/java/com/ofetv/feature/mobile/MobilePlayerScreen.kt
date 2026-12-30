@@ -58,6 +58,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Bedtime
@@ -172,6 +173,7 @@ fun MobilePlayerScreen(
     onCycleAspectRatio: () -> Unit,
     onSetAspectRatioMode: (AspectRatioMode) -> Unit,
     onToggleFavorite: () -> Unit,
+    onAddToWatchlist: () -> Unit = {},
     onSelectAudio: (TrackOption) -> Unit,
     onSelectSubtitle: (TrackOption?) -> Unit,
     onMinimizeToMiniPlayer: () -> Unit,
@@ -707,6 +709,13 @@ fun MobilePlayerScreen(
                                     tint = if (channel.isFavorite) MaterialTheme.colorScheme.primary else Color.White,
                                 )
                             }
+                            IconButton(onClick = { bumpInteraction(); onAddToWatchlist() }) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    contentDescription = "Add to Watchlist",
+                                    tint = Color.White,
+                                )
+                            }
                             IconButton(onClick = { bumpInteraction(); onCastChannel() }) {
                                 Icon(Icons.Default.Cast, contentDescription = "Cast", tint = Color.White)
                             }
@@ -1027,6 +1036,12 @@ fun MobilePlayerScreen(
                                 if (channel.isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                                 contentDescription = "Favorite",
                                 tint = if (channel.isFavorite) MaterialTheme.colorScheme.primary else Color.White,
+                            )
+                        }
+                        IconButton(onClick = onAddToWatchlist) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.PlaylistAdd,
+                                contentDescription = "Add to Watchlist",
                             )
                         }
                         IconButton(onClick = onCastChannel) {

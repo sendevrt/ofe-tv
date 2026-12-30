@@ -42,5 +42,38 @@ class ParentalAndBackupTest {
         assertEquals(1, decoded.playlists.size)
         assertEquals("Main M3U", decoded.playlists[0].name)
         assertEquals(listOf("Adults", "Late Night"), decoded.lockedGroups)
+        assertEquals(emptyList<BackupWatchlistDto>(), decoded.watchlists)
+    }
+
+    @Test
+    fun `round-trips backup payload with custom watchlists`() {
+        val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
+        val payload = OfeTvBackupPayload(
+            exportedAtEpochMs = 1_798_552_800_000L,
+            playlists = emptyList(),
+            watchlists = listOf(
+                BackupWatchlistDto(
+                    name = "Matchday",
+                    icon = "SPORTS",
+                    colorArgb = 0xFF14B8A6,
+                    items = listOf(
+                        BackupWatchlistItemDto(
+                            streamUrl = "https://example.com/sport1.m3u8",
+                            channelName = "Sport 1 HD",
+                            groupTitle = "Sports",
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val encoded = json.encodeToString(payload)
+        val decoded = json.decodeFromString<OfeTvBackupPayload>(encoded)
+
+        assertEquals(1, decoded.watchlists.size)
+        assertEquals("Matchday", decoded.watchlists[0].name)
+        assertEquals("SPORTS", decoded.watchlists[0].icon)
+        assertEquals(0xFF14B8A6, decoded.watchlists[0].colorArgb)
+        assertEquals("https://example.com/sport1.m3u8", decoded.watchlists[0].items[0].streamUrl)
     }
 }

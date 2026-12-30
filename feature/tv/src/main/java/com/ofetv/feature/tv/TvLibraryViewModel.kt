@@ -1,5 +1,7 @@
 package com.ofetv.feature.tv
 
+import android.content.Context
+import android.os.Environment
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.exoplayer.ExoPlayer
@@ -15,6 +17,11 @@ import com.ofetv.core.data.model.EpgProgram
 import com.ofetv.core.data.model.MediaType
 import com.ofetv.core.data.model.PlaylistSource
 import com.ofetv.core.data.model.PlaylistType
+import com.ofetv.core.data.model.Watchlist
+import com.ofetv.core.data.model.WatchlistColor
+import com.ofetv.core.data.model.WatchlistIcon
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.preferences.AppPreferences
 import com.ofetv.core.data.preferences.BufferProfile
@@ -59,6 +66,11 @@ data class TvLibraryUiState(
     val series: List<Channel> = emptyList(),
     val groups: List<String> = emptyList(),
     val selectedGroup: String = GROUP_ALL,
+    val watchlists: List<Watchlist> = emptyList(),
+    val selectedWatchlistId: Long? = null,
+    val selectedWatchlistChannels: List<Channel> = emptyList(),
+    val watchlistPickerChannel: Channel? = null,
+    val watchlistPickerMemberIds: Set<Long> = emptySet(),
     val searchQuery: String = "",
     val searchResults: List<Channel> = emptyList(),
     val epgByChannel: Map<String, List<EpgProgram>> = emptyMap(),
@@ -115,6 +127,7 @@ data class TvLibraryUiState(
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class TvLibraryViewModel @Inject constructor(
+    @ApplicationContext private val appContext: Context,
     private val playlistRepository: PlaylistRepository,
     private val syncCoordinator: MediaSyncCoordinator,
     private val dvrRecordingManager: DvrRecordingManager,
@@ -139,6 +152,8 @@ class TvLibraryViewModel @Inject constructor(
     private val syncing = MutableStateFlow(false)
     private val statusMessage = MutableStateFlow<String?>(null)
     private val selectedGroup = MutableStateFlow(TvLibraryUiState.GROUP_ALL)
+    private val selectedWatchlistId = MutableStateFlow<Long?>(null)
+    private val watchlistPickerChannel = MutableStateFlow<Channel?>(null)
     private val searchQuery = MutableStateFlow("")
     private val activeChannel = MutableStateFlow<Channel?>(null)
     private val previousChannel = MutableStateFlow<Channel?>(null)
@@ -158,6 +173,33 @@ class TvLibraryViewModel @Inject constructor(
 
     private val searchResultsFlow = searchQuery.flatMapLatest { query ->
         if (query.isBlank()) flowOf(emptyList()) else playlistRepository.searchChannels(query)
+    }
+
+    private val watchlistsFlow = playlistRepository.observeWatchlists()
+
+    private val effectiveSelectedWatchlistIdFlow = combine(
+        selectedWatchlistId,
+        watchlistsFlow,
+    ) { sel, lists ->
+        sel?.takeIf { id -> lists.any { it.id == id } } ?: lists.firstOrNull()?.id
+    }
+
+    private val selectedWatchlistChannelsFlow = effectiveSelectedWatchlistIdFlow.flatMapLatest { id ->
+        if (id == null) flowOf(emptyList()) else playlistRepository.observeWatchlistChannels(id)
+    }
+
+    private val pickerMemberIdsFlow = watchlistPickerChannel.flatMapLatest { ch ->
+        if (ch == null) flowOf(emptySet()) else playlistRepository.observeWatchlistIdsForStream(ch.streamUrl)
+    }
+
+    private val watchlistFlow = combine(
+        watchlistsFlow,
+        effectiveSelectedWatchlistIdFlow,
+        selectedWatchlistChannelsFlow,
+        watchlistPickerChannel,
+        pickerMemberIdsFlow,
+    ) { lists, selId, selChannels, pickerCh, pickerIds ->
+        WatchlistSnapshot(lists, selId, selChannels, pickerCh, pickerIds)
     }
 
     private val catalogFlow = combine(
@@ -215,8 +257,8 @@ class TvLibraryViewModel @Inject constructor(
         epgAndSearchFlow,
         advancedFlow,
         playerSessionFlow,
-        miscFlow,
-    ) { catalog, epgSearch, adv, session, misc ->
+        combine(miscFlow, watchlistFlow) { m, wl -> m to wl },
+    ) { catalog, epgSearch, adv, session, (misc, wl) ->
         TvLibraryUiState(
             playlists = catalog.playlists,
             liveChannels = catalog.live,
@@ -224,6 +266,11 @@ class TvLibraryViewModel @Inject constructor(
             series = catalog.series,
             groups = catalog.groups,
             selectedGroup = epgSearch.selectedGroup,
+            watchlists = wl.watchlists,
+            selectedWatchlistId = wl.selectedWatchlistId,
+            selectedWatchlistChannels = wl.selectedWatchlistChannels,
+            watchlistPickerChannel = wl.pickerChannel,
+            watchlistPickerMemberIds = wl.pickerMemberIds,
             searchQuery = epgSearch.searchQuery,
             searchResults = epgSearch.searchResults,
             epgByChannel = epgSearch.epgByChannel.mapValues { (_, list) ->
@@ -255,6 +302,103 @@ class TvLibraryViewModel @Inject constructor(
 
     fun selectGroup(group: String) {
         selectedGroup.value = group
+    }
+
+    fun selectWatchlist(watchlistId: Long?) {
+        selectedWatchlistId.value = watchlistId
+    }
+
+    fun openWatchlistPicker(channel: Channel) {
+        watchlistPickerChannel.value = channel
+    }
+
+    fun closeWatchlistPicker() {
+        watchlistPickerChannel.value = null
+    }
+
+    fun createWatchlist(
+        name: String,
+        icon: WatchlistIcon = WatchlistIcon.STAR,
+        colorArgb: Long = WatchlistColor.GOLD.argb,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val newId = playlistRepository.createWatchlist(trimmed, icon, colorArgb)
+            selectedWatchlistId.value = newId
+            watchlistPickerChannel.value?.let { ch ->
+                playlistRepository.addChannelToWatchlist(newId, ch)
+            }
+            analyticsTracker.trackFeatureUsed("watchlist_created", "tv")
+            statusMessage.value = "Created watchlist \"$trimmed\"."
+        }
+    }
+
+    fun updateWatchlist(
+        watchlistId: Long,
+        name: String,
+        icon: WatchlistIcon,
+        colorArgb: Long,
+    ) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            playlistRepository.updateWatchlist(watchlistId, trimmed, icon, colorArgb)
+            statusMessage.value = "Updated watchlist \"$trimmed\"."
+        }
+    }
+
+    fun deleteWatchlist(watchlistId: Long) {
+        viewModelScope.launch {
+            if (selectedWatchlistId.value == watchlistId) {
+                selectedWatchlistId.value = null
+            }
+            playlistRepository.deleteWatchlist(watchlistId)
+            statusMessage.value = "Watchlist deleted."
+        }
+    }
+
+    fun toggleChannelInWatchlist(watchlistId: Long, channel: Channel) {
+        viewModelScope.launch {
+            val added = playlistRepository.toggleChannelInWatchlist(watchlistId, channel)
+            if (added) {
+                analyticsTracker.trackFeatureUsed("watchlist_item_added", "tv")
+            }
+        }
+    }
+
+    fun removeChannelFromWatchlist(watchlistId: Long, streamUrl: String) {
+        viewModelScope.launch {
+            playlistRepository.removeChannelFromWatchlist(watchlistId, streamUrl)
+        }
+    }
+
+    fun moveWatchlistItem(watchlistId: Long, streamUrl: String, moveUp: Boolean) {
+        viewModelScope.launch {
+            playlistRepository.moveWatchlistItem(watchlistId, streamUrl, moveUp)
+        }
+    }
+
+    fun exportWatchlistM3u(watchlistId: Long) {
+        viewModelScope.launch {
+            val exported = playlistRepository.exportWatchlistM3u(watchlistId)
+            if (exported == null) {
+                statusMessage.value = "Watchlist not found."
+                return@launch
+            }
+            val (fileName, content) = exported
+            val dir = appContext.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: appContext.filesDir
+            val outFile = File(dir, fileName)
+            runCatching {
+                outFile.writeText(content, Charsets.UTF_8)
+            }.onSuccess {
+                analyticsTracker.trackFeatureUsed("watchlist_m3u_export", "tv")
+                statusMessage.value = "Exported M3U to ${outFile.absolutePath}"
+            }.onFailure { err ->
+                statusMessage.value = "Export failed: ${err.message}"
+            }
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -754,5 +898,13 @@ class TvLibraryViewModel @Inject constructor(
         val updateInfo: UpdateInfo?,
         val recentHistory: List<WatchHistoryEntity>,
         val vodMetadata: VodMetadata?,
+    )
+
+    private data class WatchlistSnapshot(
+        val watchlists: List<Watchlist>,
+        val selectedWatchlistId: Long?,
+        val selectedWatchlistChannels: List<Channel>,
+        val pickerChannel: Channel?,
+        val pickerMemberIds: Set<Long>,
     )
 }
