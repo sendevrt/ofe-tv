@@ -5,87 +5,83 @@
     android:viewportWidth="320"
     android:viewportHeight="180">
 
-    <!-- Deep obsidian midnight indigo canvas -->
+    <!-- Clean OFE TV off-white widescreen canvas -->
     <path
-        android:fillColor="#0B1120"
+        android:fillColor="#F7F7F7"
         android:pathData="M0,0h320v180h-320z" />
 
-    <!-- Subtle background geometric diamond aura behind emblem -->
+    <!-- Subtle royal-blue & coral brand accent line at bottom -->
     <path
-        android:fillColor="#131D33"
-        android:pathData="M78,12 L156,90 L78,168 L0,90 Z" />
+        android:fillColor="#2540CB"
+        android:pathData="M0,173h220v7h-220z" />
+    <path
+        android:fillColor="#FE5A50"
+        android:pathData="M220,173h100v7h-100z" />
 
-    <!-- Top Kente-inspired geometric accent strip -->
-    <path android:fillColor="#F59E0B" android:pathData="M0,0h64v8h-64z" />
-    <path android:fillColor="#EA580C" android:pathData="M64,0h64v8h-64z" />
-    <path android:fillColor="#14B8A6" android:pathData="M128,0h64v8h-64z" />
-    <path android:fillColor="#F59E0B" android:pathData="M192,0h64v8h-64z" />
-    <path android:fillColor="#EA580C" android:pathData="M256,0h64v8h-64z" />
+    <!-- Left: Crisp OFE TV Emblem (scaled 1.95x and centered at x=80, y=88) -->
+    <group
+        android:translateX="26"
+        android:translateY="34"
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="1.95"
+        android:scaleY="1.95">
+        <path
+            android:pathData="M44.5,31.9 L54.0,40.8 M63.5,31.9 L54.0,40.8 M38.2,74.1 L36.2,77.9 M69.8,74.1 L71.8,77.9"
+            android:strokeColor="#2540CB"
+            android:strokeWidth="2.4"
+            android:strokeLineCap="round" />
+        <path
+            android:fillColor="#2540CB"
+            android:pathData="M34.2,39.3 H73.8 A9.2,9.2 0 0 1 83.0,48.5 V66.7 A9.2,9.2 0 0 1 73.8,75.9 H34.2 A9.2,9.2 0 0 1 25.0,66.7 V48.5 A9.2,9.2 0 0 1 34.2,39.3 Z" />
+        <path
+            android:fillColor="#14183B"
+            android:pathData="M34.8,44.0 H64.2 A5.6,5.6 0 0 1 69.8,49.6 V65.3 A5.6,5.6 0 0 1 64.2,70.9 H34.8 A5.6,5.6 0 0 1 29.2,65.3 V49.6 A5.6,5.6 0 0 1 34.8,44.0 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M34.9,54.4 A1.5,1.5 0 0 1 36.4,55.9 V59.1 A1.5,1.5 0 0 1 33.4,59.1 V55.9 A1.5,1.5 0 0 1 34.9,54.4 Z M41.6,52.0 A1.5,1.5 0 0 1 43.1,53.5 V61.5 A1.5,1.5 0 0 1 40.1,61.5 V53.5 A1.5,1.5 0 0 1 41.6,52.0 Z M55.2,52.0 A1.5,1.5 0 0 1 56.7,53.5 V61.5 A1.5,1.5 0 0 1 53.7,61.5 V53.5 A1.5,1.5 0 0 1 55.2,52.0 Z M62.0,54.4 A1.5,1.5 0 0 1 63.5,55.9 V59.1 A1.5,1.5 0 0 1 60.5,59.1 V55.9 A1.5,1.5 0 0 1 62.0,54.4 Z" />
+        <path
+            android:fillColor="#FE5A50"
+            android:pathData="M48.4,49.4 A1.5,1.5 0 0 1 49.9,50.9 V64.1 A1.5,1.5 0 0 1 46.9,64.1 V50.9 A1.5,1.5 0 0 1 48.4,49.4 Z" />
+        <path
+            android:fillColor="#FE5A50"
+            android:pathData="M76.4,49.3 A2.3,2.3 0 1 1 76.39,49.3 Z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M76.4,57.3 A2.3,2.3 0 1 1 76.39,57.3 Z" />
+    </group>
 
-    <!-- Bottom Kente-inspired geometric accent strip -->
-    <path android:fillColor="#EA580C" android:pathData="M0,172h64v8h-64z" />
-    <path android:fillColor="#14B8A6" android:pathData="M64,172h64v8h-64z" />
-    <path android:fillColor="#F59E0B" android:pathData="M128,172h64v8h-64z" />
-    <path android:fillColor="#EA580C" android:pathData="M192,172h64v8h-64z" />
-    <path android:fillColor="#14B8A6" android:pathData="M256,172h64v8h-64z" />
+    <!-- Right: Bold Deep-Navy "OFE TV" Geometric Wordmark -->
+    <!-- O (x=152..182, y=64..108) -->
+    <path
+        android:fillColor="#14183B"
+        android:pathData="M167,64 A15,22 0 1 1 166.99,64 Z" />
+    <path
+        android:fillColor="#F7F7F7"
+        android:pathData="M167,72 A7,14 0 1 1 166.99,72 Z" />
 
-    <!-- Left: African Geometric Shield + Play Emblem (centered at 78, 90) -->
+    <!-- F (x=189..212, y=64..108) -->
     <path
-        android:fillColor="#F59E0B"
-        android:pathData="M78,36 L124,63 L124,117 L78,144 L32,117 L32,63 Z" />
-    <path
-        android:fillColor="#0B1120"
-        android:pathData="M78,44 L117,67 L117,113 L78,136 L39,113 L39,67 Z" />
-    <path
-        android:fillColor="#EA580C"
-        android:pathData="M78,48 L92,56 L78,62 L64,56 Z M78,132 L92,124 L78,118 L64,124 Z" />
-    <path
-        android:fillColor="#14B8A6"
-        android:pathData="M43,90 L50,83 L57,90 L50,97 Z M113,90 L106,83 L99,90 L106,97 Z" />
-    <path
-        android:fillColor="#FBBF24"
-        android:pathData="M66,70 L98,90 L66,110 Z" />
-    <path
-        android:fillColor="#FEF3C7"
-        android:pathData="M66,70 L98,90 L76,90 Z" />
+        android:fillColor="#14183B"
+        android:pathData="M189,64 h23 v8 h-15 v10 h13 v8 h-13 v18 h-8 z" />
 
-    <!-- Right: Bold Geometric "OFE" Wordmark (y = 64..116) -->
-    <!-- O (x = 148..178) -->
+    <!-- E (x=218..241, y=64..108) -->
     <path
-        android:fillColor="#FEF3C7"
-        android:pathData="M148,66h30v48h-30z" />
-    <path
-        android:fillColor="#0B1120"
-        android:pathData="M156,74h14v32h-14z" />
+        android:fillColor="#14183B"
+        android:pathData="M218,64 h23 v8 h-15 v10 h13 v8 h-13 v10 h15 v8 h-23 z" />
 
-    <!-- F (x = 186..212) -->
+    <!-- T (x=250..274, y=64..108) -->
     <path
-        android:fillColor="#FEF3C7"
-        android:pathData="M186,66h26v8h-18v12h15v8h-15v20h-8z" />
+        android:fillColor="#14183B"
+        android:pathData="M250,64 h24 v8 h-8 v36 h-8 v-36 h-8 z" />
 
-    <!-- E (x = 220..246) -->
+    <!-- V (x=276..304, y=64..108) -->
     <path
-        android:fillColor="#FEF3C7"
-        android:pathData="M220,66h26v8h-18v12h16v8h-16v12h18v8h-26z" />
+        android:fillColor="#14183B"
+        android:pathData="M276,64 h8.5 l5.5,31 l5.5,-31 h8.5 l-10,44 h-8 z" />
 
-    <!-- Gold "TV" Badge (x = 256..302, y = 66..114) -->
-    <path
-        android:fillColor="#F59E0B"
-        android:pathData="M256,66h46v48h-46z" />
-    <!-- T inside badge -->
-    <path
-        android:fillColor="#0B1120"
-        android:pathData="M261,76h18v6h-6v22h-6v-22h-6z" />
-    <!-- V inside badge -->
-    <path
-        android:fillColor="#0B1120"
-        android:pathData="M281,76h6l4,19l4,-19h6l-7,28h-6z" />
-
-    <!-- Accent underline bar under OFE TV -->
-    <path
-        android:fillColor="#14B8A6"
-        android:pathData="M148,124h100v4h-100z" />
-    <path
-        android:fillColor="#EA580C"
-        android:pathData="M256,124h46v4h-46z" />
+    <!-- Subtitle accent bars (STREAM · WATCH · REPEAT rhythm) -->
+    <path android:fillColor="#2540CB" android:pathData="M152,118 h46 v4 h-46 z" />
+    <path android:fillColor="#FE5A50" android:pathData="M204,118 h46 v4 h-46 z" />
+    <path android:fillColor="#14183B" android:pathData="M256,118 h48 v4 h-48 z" />
 </vector>

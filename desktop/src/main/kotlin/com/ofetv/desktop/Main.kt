@@ -26,7 +26,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -145,6 +146,14 @@ fun main() {
             }
         }
 
+        val windowIcon = remember {
+            runCatching {
+                Thread.currentThread().contextClassLoader
+                    ?.getResourceAsStream("icons/ofe_tv_icon.png")
+                    ?.use { BitmapPainter(loadImageBitmap(it)) }
+            }.getOrNull()
+        }
+
         Window(
             onCloseRequest = {
                 playerController.release()
@@ -152,6 +161,7 @@ fun main() {
                 exitApplication()
             },
             title = "OFE TV — v${DesktopBuildConfig.VERSION_NAME}",
+            icon = windowIcon,
             state = windowState,
             onPreviewKeyEvent = { event -> handleDesktopKeyEvent(event, appState) },
         ) {
