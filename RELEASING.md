@@ -51,3 +51,22 @@ To have GitHub Actions automatically sign and publish `ofe-tv-vX.Y.Z.apk` + `SHA
 3. Merge or push your changes to `main` — both GitHub Actions workflows (`build-apk.yml` and `build-desktop.yml`) trigger **exclusively on pushes to `main`**, automatically read the version from `app/build.gradle.kts` / `desktop/build.gradle.kts`, and publish/attach all three platform installers (`ofe-tv-vX.Y.Z.apk`, `ofe-tv-vX.Y.Z-macos.dmg`, `ofe-tv-vX.Y.Z-windows.msi`) to GitHub Release `vX.Y.Z`.
 
 The in-app updater (**Settings → App Updates**) automatically checks `https://api.github.com/repos/sendevrt/ofe-tv/releases/latest` and downloads the attached `.apk`.
+
+---
+
+## 3. One-Command Local Release (Bypass GitHub Actions Queue)
+
+If GitHub Actions hosted runners are backed up, you can build and publish the signed Android APK + macOS `.dmg` directly from your Mac in one command:
+
+```bash
+./scripts/release-local.sh          # auto-detects versionName (e.g. v1.3.4)
+# or specify an explicit tag:
+./scripts/release-local.sh v1.3.4
+```
+
+This runs tests, builds the signed Android release APK and macOS `.dmg`, generates `SHA256SUMS.txt`, and creates/updates the GitHub Release via `gh`. On a Windows machine, you can build and attach the `.msi` to the same release with:
+
+```powershell
+.\gradlew.bat :desktop:packageMsi
+gh release upload v1.3.4 desktop\build\compose\binaries\main\msi\*.msi --clobber
+```
