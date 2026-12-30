@@ -3,10 +3,6 @@ name: Build & Release Desktop (macOS & Windows)
 on:
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
-  pull_request:
-    branches: [ main ]
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -27,6 +23,13 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Read desktop version
+        run: |
+          VERSION=$(grep -E '^\s*packageVersion\s*=' desktop/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "APP_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "TAG_NAME=v${VERSION}" >> "$GITHUB_ENV"
+          echo "Detected macOS release version: v${VERSION}"
+
       - name: Run Desktop unit tests
         run: ./gradlew :desktop:test
 
@@ -34,6 +37,7 @@ jobs:
         env:
           OFE_TV_POSTHOG_API_KEY: ${{ secrets.OFE_TV_POSTHOG_API_KEY }}
           OFE_TV_POSTHOG_HOST: ${{ secrets.OFE_TV_POSTHOG_HOST }}
+          OFE_TV_SENTRY_DSN_DESKTOP: ${{ secrets.OFE_TV_SENTRY_DSN_DESKTOP }}
         run: ./gradlew :desktop:packageDmg
 
       - name: Upload macOS DMG artifact
@@ -43,15 +47,16 @@ jobs:
           path: desktop/build/compose/binaries/main/dmg/*.dmg
 
       - name: Prepare macOS Release asset
-        if: startsWith(github.ref, 'refs/tags/v')
         run: |
           mkdir -p dist-mac
-          cp desktop/build/compose/binaries/main/dmg/*.dmg "dist-mac/ofe-tv-${GITHUB_REF_NAME}-macos.dmg"
+          cp desktop/build/compose/binaries/main/dmg/*.dmg "dist-mac/ofe-tv-${TAG_NAME}-macos.dmg"
 
       - name: Attach macOS DMG to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.TAG_NAME }}
+          name: ${{ env.TAG_NAME }}
+          target_commitish: main
           files: dist-mac/*.dmg
           generate_release_notes: true
 
@@ -70,6 +75,14 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Read desktop version
+        shell: bash
+        run: |
+          VERSION=$(grep -E '^\s*packageVersion\s*=' desktop/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "APP_VERSION=${VERSION}" >> "$GITHUB_ENV"
+          echo "TAG_NAME=v${VERSION}" >> "$GITHUB_ENV"
+          echo "Detected Windows release version: v${VERSION}"
+
       - name: Run Desktop unit tests
         run: .\gradlew.bat :desktop:test
 
@@ -77,6 +90,7 @@ jobs:
         env:
           OFE_TV_POSTHOG_API_KEY: ${{ secrets.OFE_TV_POSTHOG_API_KEY }}
           OFE_TV_POSTHOG_HOST: ${{ secrets.OFE_TV_POSTHOG_HOST }}
+          OFE_TV_SENTRY_DSN_DESKTOP: ${{ secrets.OFE_TV_SENTRY_DSN_DESKTOP }}
         run: .\gradlew.bat :desktop:packageMsi
 
       - name: Upload Windows MSI artifact
@@ -86,15 +100,16 @@ jobs:
           path: desktop/build/compose/binaries/main/msi/*.msi
 
       - name: Prepare Windows Release asset
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           mkdir -p dist-win
-          cp desktop/build/compose/binaries/main/msi/*.msi "dist-win/ofe-tv-${GITHUB_REF_NAME}-windows.msi"
+          cp desktop/build/compose/binaries/main/msi/*.msi "dist-win/ofe-tv-${TAG_NAME}-windows.msi"
 
       - name: Attach Windows MSI to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ env.TAG_NAME }}
+          name: ${{ env.TAG_NAME }}
+          target_commitish: main
           files: dist-win/*.msi
           generate_release_notes: true

@@ -233,9 +233,9 @@ private fun MobileLegalDisclaimerScreen(onAccept: () -> Unit) {
                 )
                 Text(
                     text = "You are solely responsible for supplying your own legal media sources " +
-                        "and complying with applicable copyright laws. Anonymous app usage telemetry " +
-                        "(never playlists, credentials, or viewing history) is collected to improve the app. " +
-                        "Distributed under GNU GPL v3.0 without warranty.",
+                        "and complying with applicable copyright laws. Anonymous app usage, crash, " +
+                        "and performance diagnostics (never playlists, credentials, or viewing history) " +
+                        "are collected to improve stability. Distributed under GNU GPL v3.0 without warranty.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Color(0xFF94A3B8),
                 )
@@ -569,6 +569,40 @@ private fun MobileMainContent(
                 }
                 MobileTab.SETTINGS -> {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(14.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = "Installed Version",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = OfeDesignTokens.TextMuted,
+                                        )
+                                        Text(
+                                            text = "OFE TV v${AppUpdateChecker.CURRENT_APP_VERSION}",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Text(
+                                            text = "Android Mobile • GNU GPL v3.0",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = OfeDesignTokens.TextMuted,
+                                        )
+                                    }
+                                    Button(onClick = onCheckForUpdates) { Text("Check Updates") }
+                                }
+                            }
+                        }
                         item {
                             state.statusMessage?.let { msg ->
                                 Text(text = msg, color = MaterialTheme.colorScheme.primary)

@@ -4,7 +4,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
-import androidx.core.content.ContextCompat
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -16,6 +15,10 @@ import javax.inject.Inject
  * Media3 [MediaSessionService] hosting the active [OfePlayerController]'s [ExoPlayer]
  * so playback survives navigation, supports lock-screen/notification controls,
  * and cooperates cleanly with Picture-in-Picture and background audio.
+ *
+ * Uses [Context.startService] (never raw startForegroundService without an immediate
+ * startForeground call) and registers the session via [addSession] so Media3's
+ * MediaNotificationManager promotes/demotes the foreground service safely.
  */
 @OptIn(UnstableApi::class)
 @AndroidEntryPoint
@@ -28,7 +31,11 @@ class OfePlaybackService : MediaSessionService() {
     private var boundPlayer: ExoPlayer? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ensureSession()
+        val session = ensureSession()
+        if (session == null) {
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
         return super.onStartCommand(intent, flags, startId)
     }
 
@@ -38,10 +45,15 @@ class OfePlaybackService : MediaSessionService() {
 
     private fun ensureSession(): MediaSession? {
         val player = playerController.exoPlayer ?: return mediaSession
-        if (mediaSession != null && boundPlayer === player) {
-            return mediaSession
+        val existing = mediaSession
+        if (existing != null && boundPlayer === player) {
+            return existing
         }
-        mediaSession?.release()
+        if (existing != null) {
+            runCatching { removeSession(existing) }
+            runCatching { existing.release() }
+            mediaSession = null
+        }
         boundPlayer = player
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
         val sessionActivity = launchIntent?.let {
@@ -56,8 +68,10 @@ class OfePlaybackService : MediaSessionService() {
         if (sessionActivity != null) {
             builder.setSessionActivity(sessionActivity)
         }
-        mediaSession = builder.build()
-        return mediaSession
+        val created = builder.build()
+        mediaSession = created
+        addSession(created)
+        return created
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
@@ -68,7 +82,10 @@ class OfePlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        mediaSession?.release()
+        mediaSession?.let { session ->
+            runCatching { removeSession(session) }
+            runCatching { session.release() }
+        }
         mediaSession = null
         boundPlayer = null
         super.onDestroy()
@@ -78,7 +95,7 @@ class OfePlaybackService : MediaSessionService() {
         fun start(context: Context) {
             runCatching {
                 val intent = Intent(context, OfePlaybackService::class.java)
-                ContextCompat.startForegroundService(context, intent)
+                context.startService(intent)
             }
         }
 

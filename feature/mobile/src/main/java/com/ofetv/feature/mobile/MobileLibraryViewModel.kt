@@ -477,6 +477,7 @@ class MobileLibraryViewModel @Inject constructor(
 
     override fun onCleared() {
         super.onCleared()
+        OfePlaybackService.stop(appContext)
         playerController.release()
     }
 

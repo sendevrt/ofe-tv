@@ -56,6 +56,11 @@
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="com.ofetv.core.player.OfeCastOptionsProvider" />
 
+        <!-- Programmatically initialized in OfeTvApplication with strict privacy scrubbing -->
+        <meta-data
+            android:name="io.sentry.auto-init"
+            android:value="false" />
+
         <receiver
             android:name=".BootCompletedReceiver"
             android:enabled="true"

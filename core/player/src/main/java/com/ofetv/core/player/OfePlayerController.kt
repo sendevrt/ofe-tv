@@ -11,6 +11,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
+import com.ofetv.core.data.analytics.CrashReporter
+import com.ofetv.core.data.analytics.PerformanceHandle
 import com.ofetv.core.data.preferences.BufferProfile
 import com.ofetv.core.data.preferences.DecoderMode
 import kotlinx.coroutines.CoroutineScope
@@ -61,6 +63,7 @@ data class PlaybackUiState(
 @Singleton
 class OfePlayerController @Inject constructor(
     private val playerFactory: PlayerFactory,
+    private val crashReporter: CrashReporter,
 ) {
     private var _exoPlayer: ExoPlayer? = null
     val exoPlayer: ExoPlayer?
@@ -74,6 +77,7 @@ class OfePlayerController @Inject constructor(
     private var currentDecoderMode: DecoderMode = DecoderMode.AUTO
     private var currentBufferProfile: BufferProfile = BufferProfile.BALANCED
     private var sleepTimerJob: Job? = null
+    private var activeTuneSpan: PerformanceHandle? = null
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -81,6 +85,10 @@ class OfePlayerController @Inject constructor(
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                activeTuneSpan?.finish(ok = true)
+                activeTuneSpan = null
+            }
             _state.update {
                 it.copy(
                     isBuffering = playbackState == Player.STATE_BUFFERING,
@@ -149,6 +157,18 @@ class OfePlayerController @Inject constructor(
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            activeTuneSpan?.setTag("error_code", error.errorCodeName)
+            activeTuneSpan?.finish(ok = false)
+            activeTuneSpan = null
+            crashReporter.recordException(
+                throwable = error,
+                category = "playback_error",
+                extras = mapOf(
+                    "error_code" to error.errorCodeName,
+                    "decoder_mode" to currentDecoderMode.name,
+                    "buffer_profile" to currentBufferProfile.name,
+                ),
+            )
             _state.update {
                 it.copy(
                     isBuffering = false,
@@ -194,6 +214,16 @@ class OfePlayerController @Inject constructor(
         }
 
         val player = _exoPlayer!!
+        activeTuneSpan?.finish(ok = true)
+        activeTuneSpan = crashReporter.startTransaction("stream.tune", "media.playback").apply {
+            setTag("decoder_mode", decoderMode.name)
+            setTag("buffer_profile", bufferProfile.name)
+        }
+        crashReporter.addBreadcrumb(
+            category = "playback",
+            message = "Starting stream playback",
+            data = mapOf("decoder_mode" to decoderMode.name, "buffer_profile" to bufferProfile.name),
+        )
         _state.update {
             it.copy(
                 isBuffering = true,
@@ -305,6 +335,8 @@ class OfePlayerController @Inject constructor(
     }
 
     fun release() {
+        activeTuneSpan?.finish(ok = true)
+        activeTuneSpan = null
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         _state.update { it.copy(sleepTimerMinutes = null) }

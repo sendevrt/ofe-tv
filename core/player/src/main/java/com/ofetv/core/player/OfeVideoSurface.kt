@@ -43,5 +43,8 @@ fun OfeVideoSurface(
                 playerView.resizeMode = resizeMode
             }
         },
+        onRelease = { playerView ->
+            playerView.player = null
+        },
     )
 }

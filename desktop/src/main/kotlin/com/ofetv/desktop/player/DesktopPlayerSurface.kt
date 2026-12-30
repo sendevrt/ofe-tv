@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.ofetv.desktop.data.DesktopSentry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -66,7 +67,9 @@ data class DesktopPlaybackState(
 
 object DesktopVlcSupport {
     val isLibVlcAvailable: Boolean by lazy {
-        runCatching { NativeDiscovery().discover() }.getOrDefault(false)
+        val ok = runCatching { NativeDiscovery().discover() }.getOrDefault(false)
+        DesktopSentry.setTag("libvlc_available", ok.toString())
+        ok
     }
 
     /** Shared libVLC factory reused by main player and multiview tiles. */
@@ -141,6 +144,11 @@ class DesktopPlayerController(
         }
 
         override fun error(mediaPlayer: MediaPlayer) {
+            DesktopSentry.captureMessage(
+                message = "Desktop libVLC playback error",
+                category = "playback_error",
+                extras = mapOf("aspect_mode" to _state.value.aspectMode.name),
+            )
             _state.update {
                 it.copy(
                     isPlaying = false,

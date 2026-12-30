@@ -9,6 +9,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.ofetv.core.data.analytics.CrashReporter
 import com.ofetv.core.data.repository.PlaylistRepository
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
@@ -26,20 +27,35 @@ data class FullSyncReport(
 class MediaSyncCoordinator @Inject constructor(
     private val playlistRepository: PlaylistRepository,
     private val epgSyncService: EpgSyncService,
+    private val crashReporter: CrashReporter,
 ) {
     suspend fun syncPlaylistAndEpg(playlistId: Long): FullSyncReport {
-        val summary = playlistRepository.syncPlaylist(playlistId)
-        val epgCount = if (!summary.epgUrlToSync.isNullOrBlank()) {
-            runCatching {
-                epgSyncService.syncEpgUrl(summary.epgUrlToSync!!, summary.customUserAgent)
-            }.getOrDefault(0)
-        } else {
-            0
+        val syncSpan = crashReporter.startTransaction("playlist.sync", "media.sync")
+        return try {
+            val summary = playlistRepository.syncPlaylist(playlistId)
+            val epgCount = if (!summary.epgUrlToSync.isNullOrBlank()) {
+                val epgSpan = crashReporter.startTransaction("epg.sync", "media.epg")
+                runCatching {
+                    epgSyncService.syncEpgUrl(summary.epgUrlToSync!!, summary.customUserAgent)
+                }.onSuccess {
+                    epgSpan.finish(ok = true)
+                }.onFailure { err ->
+                    epgSpan.finish(ok = false)
+                    crashReporter.recordException(err, category = "epg_sync")
+                }.getOrDefault(0)
+            } else {
+                0
+            }
+            syncSpan.finish(ok = true)
+            FullSyncReport(
+                channelsImported = summary.channelsImported,
+                epgProgramsImported = epgCount,
+            )
+        } catch (t: Throwable) {
+            syncSpan.finish(ok = false)
+            crashReporter.recordException(t, category = "playlist_sync")
+            throw t
         }
-        return FullSyncReport(
-            channelsImported = summary.channelsImported,
-            epgProgramsImported = epgCount,
-        )
     }
 
     suspend fun syncAllEnabled(): FullSyncReport {

@@ -59,6 +59,7 @@ import com.ofetv.desktop.data.DesktopChannel
 import com.ofetv.desktop.data.DesktopPlaylist
 import com.ofetv.desktop.data.DesktopPlaylistFetcher
 import com.ofetv.desktop.data.DesktopPlaylistType
+import com.ofetv.desktop.data.DesktopSentry
 import com.ofetv.desktop.player.DesktopMultiviewVideoSurface
 import com.ofetv.desktop.player.DesktopVlcSupport
 import java.text.SimpleDateFormat
@@ -127,6 +128,13 @@ fun DesktopSidebar(
                 )
             }
         }
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            text = "v${DesktopBuildConfig.VERSION_NAME} • ${DesktopSentry.osPlatform}",
+            style = MaterialTheme.typography.labelSmall,
+            color = DesktopDesignTokens.TextMuted,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
     }
 }
 
@@ -543,7 +551,42 @@ fun DesktopPlaylistsPane(appState: DesktopAppState) {
 @Composable
 fun DesktopSettingsPane(appState: DesktopAppState) {
     val accent = appState.accentColor
+    val osArch = remember { System.getProperty("os.arch").orEmpty() }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = DesktopDesignTokens.BgSurface),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "Installed Version",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = DesktopDesignTokens.TextMuted,
+                    )
+                    Text(
+                        text = "OFE TV Desktop v${DesktopBuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                    )
+                    Text(
+                        text = "${DesktopSentry.osPlatform.uppercase()} ($osArch) • GNU GPL v3.0",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = DesktopDesignTokens.TextMuted,
+                    )
+                }
+                Text(
+                    text = "Cached EPG: ${appState.epgByChannel.size} ch",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = DesktopDesignTokens.TextSecondary,
+                )
+            }
+        }
         Text("Accent Theme", fontWeight = FontWeight.Bold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(DesktopAccentTheme.entries, key = { it.name }) { theme ->
@@ -594,7 +637,7 @@ fun DesktopDisclaimerScreen(onAccept: () -> Unit) {
                     "OFE TV is strictly a media player application. It does not provide, host, or include any television channels, playlists, EPG feeds, or media content.",
                 )
                 Text(
-                    "You are solely responsible for supplying your own legal media sources and complying with applicable copyright laws. Anonymous app usage telemetry (never playlists, credentials, or viewing history) is collected to improve stability. Distributed under GNU GPL v3.0 without warranty.",
+                    "You are solely responsible for supplying your own legal media sources and complying with applicable copyright laws. Anonymous app usage, crash, and performance diagnostics (never playlists, credentials, or viewing history) are collected to improve stability. Distributed under GNU GPL v3.0 without warranty.",
                     color = DesktopDesignTokens.TextMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )

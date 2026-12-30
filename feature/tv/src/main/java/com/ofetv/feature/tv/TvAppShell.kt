@@ -318,8 +318,9 @@ private fun TvLegalDisclaimerScreen(onAccept: () -> Unit) {
             Text(
                 text = "You are solely responsible for adding your own legally obtained playlists " +
                     "and complying with all applicable copyright and broadcasting laws. " +
-                    "OFE TV collects anonymous app usage telemetry (never playlists, credentials, or viewing history) " +
-                    "to improve stability. Distributed under the GNU GPL v3.0 without warranty.",
+                    "OFE TV collects anonymous app usage, crash, and performance diagnostics " +
+                    "(never playlists, credentials, or viewing history) to improve stability. " +
+                    "Distributed under the GNU GPL v3.0 without warranty.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color(0xFF94A3B8),
             )
@@ -401,13 +402,19 @@ private fun TvMainContent(
                 .padding(horizontal = 14.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "OFE TV",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF38BDF8),
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            )
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                Text(
+                    text = "OFE TV",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "v${AppUpdateChecker.CURRENT_APP_VERSION} • Android TV",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = OfeDesignTokens.TextMuted,
+                )
+            }
 
             TvSection.entries.forEach { section ->
                 val isSelected = section == selectedSection
@@ -948,6 +955,39 @@ private fun TvSettingsPane(
     var tmdbKey by remember(state.appPreferences.tmdbApiKey) { mutableStateOf(state.appPreferences.tmdbApiKey) }
 
     LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(OfeDesignTokens.BgSurface, RoundedCornerShape(12.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Installed Version",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = OfeDesignTokens.TextMuted,
+                    )
+                    Text(
+                        text = "OFE TV v${AppUpdateChecker.CURRENT_APP_VERSION} • Android TV",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onCheckForUpdates) { Text("Check for Updates") }
+                    if (state.updateInfo?.isUpdateAvailable == true && state.updateInfo.apkDownloadUrl != null) {
+                        Button(onClick = onInstallUpdate) {
+                            Text("Install v${state.updateInfo.latestVersion}")
+                        }
+                    }
+                }
+            }
+        }
         item {
             state.statusMessage?.let { msg ->
                 Text(text = msg, color = Color(state.appPreferences.accentTheme.primaryArgb), style = MaterialTheme.typography.bodyMedium)
