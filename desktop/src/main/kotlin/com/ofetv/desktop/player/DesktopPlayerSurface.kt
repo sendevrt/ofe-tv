@@ -109,8 +109,10 @@ object DesktopVlcSupport {
  * across macOS and Windows.
  */
 class DesktopPlayerController(
-    private val factory: MediaPlayerFactory? = DesktopVlcSupport.sharedFactory,
+    private val factoryProvider: () -> MediaPlayerFactory? = { DesktopVlcSupport.sharedFactory },
 ) {
+    constructor(factory: MediaPlayerFactory?) : this({ factory })
+
     private val _state = MutableStateFlow(DesktopPlaybackState())
     val state: StateFlow<DesktopPlaybackState> = _state.asStateFlow()
 
@@ -152,7 +154,7 @@ class DesktopPlayerController(
     private fun ensurePlayer(): EmbeddedMediaPlayer? {
         if (released) return null
         mediaPlayer?.let { return it }
-        val f = factory ?: return null
+        val f = factoryProvider() ?: return null
 
         val player = runCatching { f.mediaPlayers().newEmbeddedMediaPlayer() }.getOrNull() ?: return null
         val bufferCallback = object : BufferFormatCallbackAdapter() {

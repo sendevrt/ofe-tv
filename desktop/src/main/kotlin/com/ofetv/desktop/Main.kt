@@ -63,9 +63,6 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 fun main() {
-    // Defense-in-depth for any Swing interop components on macOS & Windows
-    System.setProperty("compose.interop.blending", "true")
-
     application {
         val scope = rememberCoroutineScope()
         val okHttpClient = remember {

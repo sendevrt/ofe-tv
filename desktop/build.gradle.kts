@@ -69,7 +69,6 @@ dependencies {
 compose.desktop {
     application {
         mainClass = "com.ofetv.desktop.MainKt"
-        jvmArgs("-Dcompose.interop.blending=true")
 
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
