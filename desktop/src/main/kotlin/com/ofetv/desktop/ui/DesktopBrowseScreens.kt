@@ -1,5 +1,6 @@
 package com.ofetv.desktop.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -49,7 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.loadImageBitmap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -77,6 +81,24 @@ private fun DesktopSection.icon(): ImageVector = when (this) {
 }
 
 @Composable
+fun DesktopBrandLogoMark(modifier: Modifier = Modifier) {
+    val painter = remember {
+        runCatching {
+            Thread.currentThread().contextClassLoader
+                ?.getResourceAsStream("icons/ofe_tv_icon.png")
+                ?.use { BitmapPainter(loadImageBitmap(it)) }
+        }.getOrNull()
+    }
+    if (painter != null) {
+        Image(
+            painter = painter,
+            contentDescription = "OFE TV Logo",
+            modifier = modifier,
+        )
+    }
+}
+
+@Composable
 fun DesktopSidebar(
     appState: DesktopAppState,
     modifier: Modifier = Modifier,
@@ -90,13 +112,26 @@ fun DesktopSidebar(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            text = "OFE TV",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
-            color = accent,
-            modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
-        )
+        Row(
+            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            DesktopBrandLogoMark(modifier = Modifier.size(36.dp))
+            Column {
+                Text(
+                    text = "OFE TV",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accent,
+                )
+                Text(
+                    text = "STREAM • WATCH • REPEAT",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = DesktopDesignTokens.TextMuted,
+                )
+            }
+        }
         DesktopSection.entries.forEach { section ->
             val selected = section == appState.selectedSection
             Row(
@@ -562,23 +597,29 @@ fun DesktopSettingsPane(appState: DesktopAppState) {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Installed Version",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = DesktopDesignTokens.TextMuted,
-                    )
-                    Text(
-                        text = "OFE TV Desktop v${DesktopBuildConfig.VERSION_NAME}",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = accent,
-                    )
-                    Text(
-                        text = "${DesktopSentry.osPlatform.uppercase()} ($osArch) • GNU GPL v3.0",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = DesktopDesignTokens.TextMuted,
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    DesktopBrandLogoMark(modifier = Modifier.size(48.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Installed Version",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DesktopDesignTokens.TextMuted,
+                        )
+                        Text(
+                            text = "OFE TV Desktop v${DesktopBuildConfig.VERSION_NAME}",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                        )
+                        Text(
+                            text = "${DesktopSentry.osPlatform.uppercase()} ($osArch) • GNU GPL v3.0",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DesktopDesignTokens.TextMuted,
+                        )
+                    }
                 }
                 Text(
                     text = "Cached EPG: ${appState.epgByChannel.size} ch",
@@ -628,10 +669,23 @@ fun DesktopDisclaimerScreen(onAccept: () -> Unit) {
             modifier = Modifier.width(640.dp),
         ) {
             Column(modifier = Modifier.padding(32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Info, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("Welcome to OFE TV — Legal Notice", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    DesktopBrandLogoMark(modifier = Modifier.size(54.dp))
+                    Column {
+                        Text(
+                            "Welcome to OFE TV — Legal Notice",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            "STREAM  •  WATCH  •  REPEAT",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DesktopDesignTokens.TextMuted,
+                        )
+                    }
                 }
                 Text(
                     "OFE TV is strictly a media player application. It does not provide, host, or include any television channels, playlists, EPG feeds, or media content.",

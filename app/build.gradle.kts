@@ -41,8 +41,8 @@ android {
         applicationId = "com.ofetv.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 132
-        versionName = "1.3.2"
+        versionCode = 133
+        versionName = "1.3.3"
 
         val posthogApiKey = configProp("OFE_TV_POSTHOG_API_KEY", "posthogApiKey", "")
         val posthogHost = configProp("OFE_TV_POSTHOG_HOST", "posthogHost", "https://us.i.posthog.com")

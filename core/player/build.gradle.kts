@@ -36,6 +36,7 @@ dependencies {
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
+    implementation("androidx.compose.foundation:foundation")
 
     api(libs.androidx.media3.exoplayer)
     api(libs.androidx.media3.exoplayer.hls)

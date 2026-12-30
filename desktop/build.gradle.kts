@@ -37,7 +37,7 @@ val generateDesktopBuildConfig by tasks.registering {
             package com.ofetv.desktop
 
             object DesktopBuildConfig {
-                const val VERSION_NAME = "1.3.2"
+                const val VERSION_NAME = "1.3.3"
                 const val POSTHOG_API_KEY = "$apiKey"
                 const val POSTHOG_HOST = "$host"
                 const val SENTRY_DSN = "$sentryDsn"
@@ -77,7 +77,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi)
             packageName = "OFE TV"
-            packageVersion = "1.3.2"
+            packageVersion = "1.3.3"
             description = "OFE TV — Native Desktop IPTV & Live Media Player"
             vendor = "OFE TV Contributors"
             licenseFile.set(rootProject.file("LICENSE"))
@@ -86,11 +86,13 @@ compose.desktop {
 
             macOS {
                 bundleID = "com.ofetv.desktop"
+                iconFile.set(project.file("src/main/resources/icons/ofe_tv.icns"))
             }
             windows {
                 menuGroup = "OFE TV"
                 upgradeUuid = "8f4b2c71-41e3-4d9a-9f5c-0f3e7b9a1201"
                 shortcut = true
+                iconFile.set(project.file("src/main/resources/icons/ofe_tv.ico"))
             }
         }
     }

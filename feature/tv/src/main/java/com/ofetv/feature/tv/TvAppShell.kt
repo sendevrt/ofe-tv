@@ -71,6 +71,7 @@ import com.ofetv.core.data.preferences.BufferProfile
 import com.ofetv.core.data.preferences.DecoderMode
 import com.ofetv.core.data.preferences.SmbConfig
 import com.ofetv.core.data.update.AppUpdateChecker
+import com.ofetv.core.player.OfeBrandLogoMark
 import com.ofetv.core.player.OfeDesignTokens
 import com.ofetv.core.player.OfeVideoSurface
 import androidx.media3.exoplayer.ExoPlayer
@@ -294,18 +295,21 @@ private fun TvLegalDisclaimerScreen(onAccept: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = null,
-                    tint = Color(0xFF38BDF8),
-                )
-                Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                    text = "Welcome to OFE TV — Legal Notice",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFF8FAFC),
-                )
+                OfeBrandLogoMark(modifier = Modifier.size(54.dp))
+                Spacer(modifier = Modifier.width(16.dp))
+                Column {
+                    Text(
+                        text = "Welcome to OFE TV — Legal Notice",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF8FAFC),
+                    )
+                    Text(
+                        text = "STREAM  •  WATCH  •  REPEAT",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Color(0xFF94A3B8),
+                    )
+                }
             }
 
             Text(
@@ -402,18 +406,25 @@ private fun TvMainContent(
                 .padding(horizontal = 14.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                Text(
-                    text = "OFE TV",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = "v${AppUpdateChecker.CURRENT_APP_VERSION} • Android TV",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = OfeDesignTokens.TextMuted,
-                )
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OfeBrandLogoMark(modifier = Modifier.size(38.dp))
+                Column {
+                    Text(
+                        text = "OFE TV",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "v${AppUpdateChecker.CURRENT_APP_VERSION} • Android TV",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = OfeDesignTokens.TextMuted,
+                    )
+                }
             }
 
             TvSection.entries.forEach { section ->
@@ -965,18 +976,24 @@ private fun TvSettingsPane(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Installed Version",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = OfeDesignTokens.TextMuted,
-                    )
-                    Text(
-                        text = "OFE TV v${AppUpdateChecker.CURRENT_APP_VERSION} • Android TV",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    OfeBrandLogoMark(modifier = Modifier.size(46.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "Installed Version",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = OfeDesignTokens.TextMuted,
+                        )
+                        Text(
+                            text = "OFE TV v${AppUpdateChecker.CURRENT_APP_VERSION} • Android TV",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = onCheckForUpdates) { Text("Check for Updates") }

@@ -78,6 +78,7 @@ import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.update.AppUpdateChecker
 import com.ofetv.core.player.AspectRatioMode
 import com.ofetv.core.player.LocalInPictureInPictureMode
+import com.ofetv.core.player.OfeBrandLogoMark
 import com.ofetv.core.player.OfeDesignTokens
 import com.ofetv.core.player.OfeVideoSurface
 import java.text.SimpleDateFormat
@@ -216,16 +217,24 @@ private fun MobileLegalDisclaimerScreen(onAccept: () -> Unit) {
                 modifier = Modifier.padding(24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    text = "Welcome to OFE TV",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OfeBrandLogoMark(modifier = Modifier.size(52.dp))
+                    Column {
+                        Text(
+                            text = "OFE TV",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "STREAM  •  WATCH  •  REPEAT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
                 Text(
                     text = "OFE TV is strictly a media player application. It does not provide, " +
                         "host, or include any television channels, playlists, EPG feeds, or media content.",
@@ -342,10 +351,16 @@ private fun MobileMainContent(
             if (!useNavigationRail) {
                 TopAppBar(
                     title = {
-                        Text(
-                            text = "OFE TV — ${selectedTab.label}",
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            OfeBrandLogoMark(modifier = Modifier.size(30.dp))
+                            Text(
+                                text = "OFE TV — ${selectedTab.label}",
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
                     },
                 )
             }
@@ -375,7 +390,9 @@ private fun MobileMainContent(
         ) {
             if (useNavigationRail) {
                 NavigationRail(containerColor = OfeDesignTokens.BgSurface) {
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
+                    OfeBrandLogoMark(modifier = Modifier.size(38.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
                     MobileTab.entries.forEach { tab ->
                         NavigationRailItem(
                             selected = tab == selectedTab,
@@ -581,23 +598,29 @@ private fun MobileMainContent(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "Installed Version",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = OfeDesignTokens.TextMuted,
-                                        )
-                                        Text(
-                                            text = "OFE TV v${AppUpdateChecker.CURRENT_APP_VERSION}",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                        Text(
-                                            text = "Android Mobile • GNU GPL v3.0",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = OfeDesignTokens.TextMuted,
-                                        )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        OfeBrandLogoMark(modifier = Modifier.size(44.dp))
+                                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Text(
+                                                text = "Installed Version",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = OfeDesignTokens.TextMuted,
+                                            )
+                                            Text(
+                                                text = "OFE TV v${AppUpdateChecker.CURRENT_APP_VERSION}",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                            )
+                                            Text(
+                                                text = "Android Mobile • GNU GPL v3.0",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = OfeDesignTokens.TextMuted,
+                                            )
+                                        }
                                     }
                                     Button(onClick = onCheckForUpdates) { Text("Check Updates") }
                                 }
