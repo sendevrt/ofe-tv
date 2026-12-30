@@ -1,10 +1,14 @@
 package com.ofetv.feature.mobile
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,14 +22,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -36,6 +44,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -45,24 +55,31 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil.compose.AsyncImage
+import androidx.media3.exoplayer.ExoPlayer
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.PlaylistType
 import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.update.AppUpdateChecker
+import com.ofetv.core.player.AspectRatioMode
+import com.ofetv.core.player.LocalInPictureInPictureMode
+import com.ofetv.core.player.OfeDesignTokens
+import com.ofetv.core.player.OfeVideoSurface
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -87,11 +104,26 @@ fun MobileAppShell(
     val colorScheme = darkColorScheme(
         primary = accentColor,
         onPrimary = Color(0xFF082F49),
-        background = Color(0xFF020617),
-        surface = Color(0xFF0F172A),
-        onBackground = Color(0xFFF8FAFC),
-        onSurface = Color(0xFFF8FAFC),
+        background = OfeDesignTokens.BgCanvas,
+        surface = OfeDesignTokens.BgSurface,
+        onBackground = OfeDesignTokens.TextPrimary,
+        onSurface = OfeDesignTokens.TextPrimary,
     )
+
+    // Single reusable PlayerView host across Fullscreen ↔ Portrait ↔ Tablet ↔ Mini-Player ↔ PiP!
+    val sharedVideoSurface = remember {
+        movableContentOf<Modifier, ExoPlayer?, AspectRatioMode> { mod, player, aspect ->
+            OfeVideoSurface(
+                player = player,
+                aspectRatioMode = aspect,
+                modifier = mod,
+            )
+        }
+    }
+
+    var selectedTabName by rememberSaveable { mutableStateOf(MobileTab.LIVE_TV.name) }
+    val selectedTab = runCatching { MobileTab.valueOf(selectedTabName) }.getOrDefault(MobileTab.LIVE_TV)
+    val inPipMode = LocalInPictureInPictureMode.current
 
     MaterialTheme(colorScheme = colorScheme) {
         Surface(
@@ -101,33 +133,54 @@ fun MobileAppShell(
             val active = libraryState.activeChannel
             when {
                 !disclaimerAccepted -> MobileLegalDisclaimerScreen(onAccept = onAcceptDisclaimer)
-                active != null -> {
+                active != null && (!libraryState.isPlayerMinimized || inPipMode) -> {
                     val programs = active.epgChannelId?.let { libraryState.epgByChannel[it] }.orEmpty()
                     MobilePlayerScreen(
                         channel = active,
                         allChannels = libraryState.visibleLiveChannels,
-                        exoPlayer = libraryViewModel.exoPlayer,
+                        zapFilterMode = libraryState.zapFilterMode,
+                        hasPreviousChannel = libraryState.previousChannel != null,
+                        epgByChannel = libraryState.epgByChannel,
                         playbackState = libraryState.playbackState,
                         epgPrograms = programs,
                         isRecording = libraryState.activeRecordingId != null,
+                        videoSurface = { mod ->
+                            sharedVideoSurface(mod, libraryViewModel.exoPlayer, libraryState.playbackState.aspectRatioMode)
+                        },
                         onSelectChannel = libraryViewModel::playChannel,
+                        onChangeZapFilter = libraryViewModel::setZapFilterMode,
+                        onRecallLastChannel = libraryViewModel::recallLastChannel,
                         onZapPrevious = libraryViewModel::zapPrevious,
                         onZapNext = libraryViewModel::zapNext,
                         onTogglePlayPause = libraryViewModel::togglePlayPause,
+                        onRetry = libraryViewModel::retryCurrentChannel,
                         onSeekBackward = libraryViewModel::seekBackward,
                         onSeekForward = libraryViewModel::seekForward,
                         onToggleRecord = libraryViewModel::toggleRecordCurrentChannel,
                         onCastChannel = libraryViewModel::castCurrentChannel,
                         onCycleSleepTimer = libraryViewModel::cycleSleepTimer,
                         onCycleAspectRatio = libraryViewModel::cycleAspectRatio,
+                        onSetAspectRatioMode = libraryViewModel::setAspectRatioMode,
                         onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
                         onSelectAudio = libraryViewModel::selectAudioTrack,
                         onSelectSubtitle = libraryViewModel::selectSubtitleTrack,
-                        onClose = libraryViewModel::stopPlayback,
+                        onMinimizeToMiniPlayer = libraryViewModel::minimizePlayer,
+                        onStopAndClose = libraryViewModel::stopPlayback,
                     )
                 }
                 else -> MobileMainContent(
                     state = libraryState,
+                    selectedTab = selectedTab,
+                    onSelectTab = { selectedTabName = it.name },
+                    miniVideoSurface = if (active != null) {
+                        { mod ->
+                            sharedVideoSurface(mod, libraryViewModel.exoPlayer, libraryState.playbackState.aspectRatioMode)
+                        }
+                    } else null,
+                    onExpandMiniPlayer = libraryViewModel::expandPlayer,
+                    onTogglePlayPause = libraryViewModel::togglePlayPause,
+                    onZapNext = libraryViewModel::zapNext,
+                    onStopMiniPlayer = libraryViewModel::stopPlayback,
                     onSelectGroup = libraryViewModel::selectGroup,
                     onSearchQueryChange = libraryViewModel::updateSearchQuery,
                     onPlayChannel = libraryViewModel::playChannel,
@@ -202,6 +255,13 @@ private fun MobileLegalDisclaimerScreen(onAccept: () -> Unit) {
 @Composable
 private fun MobileMainContent(
     state: MobileLibraryUiState,
+    selectedTab: MobileTab,
+    onSelectTab: (MobileTab) -> Unit,
+    miniVideoSurface: (@Composable (Modifier) -> Unit)?,
+    onExpandMiniPlayer: () -> Unit,
+    onTogglePlayPause: () -> Unit,
+    onZapNext: () -> Unit,
+    onStopMiniPlayer: () -> Unit,
     onSelectGroup: (String) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onPlayChannel: (Channel) -> Unit,
@@ -215,40 +275,130 @@ private fun MobileMainContent(
     onCheckForUpdates: () -> Unit,
     onInstallUpdate: () -> Unit,
 ) {
-    var selectedTab by remember { mutableStateOf(MobileTab.LIVE_TV) }
     val timeFormat = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val useNavigationRail = LocalConfiguration.current.screenWidthDp >= 600
+
+    val miniPlayerBar: @Composable () -> Unit = {
+        val active = state.activeChannel
+        if (active != null && miniVideoSurface != null) {
+            val now = System.currentTimeMillis()
+            val prog = active.epgChannelId
+                ?.let { state.epgByChannel[it] }
+                ?.firstOrNull { now in it.startEpochMs..it.endEpochMs }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(66.dp)
+                    .background(OfeDesignTokens.BgSurface)
+                    .border(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                    .clickable { onExpandMiniPlayer() }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(96.dp)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black),
+                ) {
+                    miniVideoSurface(Modifier.fillMaxSize())
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${active.channelNumber}. ${active.name}",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = prog?.title ?: active.groupTitle,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                IconButton(onClick = onTogglePlayPause) {
+                    Icon(
+                        if (state.playbackState.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = "Play/Pause",
+                    )
+                }
+                IconButton(onClick = onZapNext) {
+                    Icon(Icons.Default.SkipNext, contentDescription = "Next Channel")
+                }
+                IconButton(onClick = onStopMiniPlayer) {
+                    Icon(Icons.Default.Close, contentDescription = "Stop")
+                }
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "OFE TV — ${selectedTab.label}",
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                },
-            )
+            if (!useNavigationRail) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            text = "OFE TV — ${selectedTab.label}",
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    },
+                )
+            }
         },
         bottomBar = {
-            NavigationBar {
-                MobileTab.entries.forEach { tab ->
-                    NavigationBarItem(
-                        selected = tab == selectedTab,
-                        onClick = { selectedTab = tab },
-                        icon = { Icon(tab.icon, contentDescription = tab.label) },
-                        label = { Text(tab.label) },
-                    )
+            if (!useNavigationRail) {
+                Column {
+                    miniPlayerBar()
+                    NavigationBar {
+                        MobileTab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = tab == selectedTab,
+                                onClick = { onSelectTab(tab) },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label) },
+                            )
+                        }
+                    }
                 }
             }
         },
     ) { innerPadding ->
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(innerPadding),
         ) {
+            if (useNavigationRail) {
+                NavigationRail(containerColor = OfeDesignTokens.BgSurface) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    MobileTab.entries.forEach { tab ->
+                        NavigationRailItem(
+                            selected = tab == selectedTab,
+                            onClick = { onSelectTab(tab) },
+                            icon = { Icon(tab.icon, contentDescription = tab.label) },
+                            label = { Text(tab.label) },
+                        )
+                    }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
             when (selectedTab) {
                 MobileTab.PLAYLISTS -> {
                     MobilePlaylistsPane(
@@ -289,7 +439,7 @@ private fun MobileMainContent(
 
                         val now = System.currentTimeMillis()
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.filteredLiveChannels.take(150), key = { it.id }) { channel ->
+                            items(state.filteredLiveChannels, key = { it.id }) { channel ->
                                 val nowProgram = channel.epgChannelId
                                     ?.let { state.epgByChannel[it] }
                                     ?.firstOrNull { now in it.startEpochMs..it.endEpochMs }
@@ -304,16 +454,12 @@ private fun MobileMainContent(
                                         modifier = Modifier.padding(12.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        if (!channel.logoUrl.isNullOrBlank()) {
-                                            AsyncImage(
-                                                model = channel.logoUrl,
-                                                contentDescription = channel.name,
-                                                modifier = Modifier
-                                                    .size(40.dp)
-                                                    .clip(RoundedCornerShape(6.dp)),
-                                            )
-                                            Spacer(modifier = Modifier.width(12.dp))
-                                        }
+                                        MobileChannelAvatar(
+                                            channel = channel,
+                                            accent = MaterialTheme.colorScheme.primary,
+                                            sizeDp = 40,
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "${channel.channelNumber}. ${channel.name}",
@@ -352,7 +498,7 @@ private fun MobileMainContent(
                         )
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(state.liveChannels.take(100), key = { it.id }) { channel ->
+                            items(state.liveChannels, key = { it.id }) { channel ->
                                 val programs = channel.epgChannelId?.let { state.epgByChannel[it] }.orEmpty()
                                 val current = programs.firstOrNull { now in it.startEpochMs..it.endEpochMs }
                                 val next = programs.firstOrNull { it.startEpochMs >= (current?.endEpochMs ?: now) }
@@ -401,7 +547,7 @@ private fun MobileMainContent(
                         )
                     } else {
                         LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(vodItems.take(150), key = { it.id }) { item ->
+                            items(vodItems, key = { it.id }) { item ->
                                 Card(
                                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                                     modifier = Modifier
@@ -475,6 +621,11 @@ private fun MobileMainContent(
                             )
                         }
                     }
+                }
+            }
+                }
+                if (useNavigationRail) {
+                    miniPlayerBar()
                 }
             }
         }

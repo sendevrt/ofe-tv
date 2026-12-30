@@ -80,6 +80,6 @@ class PlayerFactory @Inject constructor(
     }
 
     companion object {
-        const val DEFAULT_USER_AGENT = "OFE-TV/0.2.0 (Android)"
+        const val DEFAULT_USER_AGENT = "OFE-TV/1.3.0 (Android)"
     }
 }

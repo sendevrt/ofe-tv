@@ -22,10 +22,18 @@ import java.io.FileOutputStream
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
-class DesktopLocalStorage {
+class DesktopLocalStorage(
+    private val baseDir: File = File(System.getProperty("user.home"), ".ofe-tv"),
+) {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true }
-    private val baseDir = File(System.getProperty("user.home"), ".ofe-tv").apply { mkdirs() }
-    private val stateFile = File(baseDir, "state.json")
+    private val stateFile: File
+    private val epgCacheFile: File
+
+    init {
+        baseDir.mkdirs()
+        stateFile = File(baseDir, "state.json")
+        epgCacheFile = File(baseDir, "epg_cache.json")
+    }
 
     fun load(): DesktopStateStore {
         if (!stateFile.exists()) return DesktopStateStore()
@@ -37,6 +45,19 @@ class DesktopLocalStorage {
     fun save(state: DesktopStateStore) {
         runCatching {
             stateFile.writeText(json.encodeToString(state), Charsets.UTF_8)
+        }
+    }
+
+    fun loadEpgCache(): Map<String, List<DesktopEpgProgram>> {
+        if (!epgCacheFile.exists()) return emptyMap()
+        return runCatching {
+            json.decodeFromString<Map<String, List<DesktopEpgProgram>>>(epgCacheFile.readText(Charsets.UTF_8))
+        }.getOrDefault(emptyMap())
+    }
+
+    fun saveEpgCache(epg: Map<String, List<DesktopEpgProgram>>) {
+        runCatching {
+            epgCacheFile.writeText(json.encodeToString(epg), Charsets.UTF_8)
         }
     }
 

@@ -28,10 +28,13 @@ import com.ofetv.core.epg.EpgTimeOffsetHelper
 import com.ofetv.core.epg.MediaSyncCoordinator
 import com.ofetv.core.epg.ProgramReminderScheduler
 import com.ofetv.core.player.CatchupUrlResolver
+import com.ofetv.core.player.ChannelFilterMode
+import com.ofetv.core.player.ChannelNavigator
 import com.ofetv.core.player.DvrRecordingManager
 import com.ofetv.core.player.DvrScheduler
 import com.ofetv.core.player.MultiviewController
 import com.ofetv.core.player.MultiviewUiState
+import com.ofetv.core.player.OfeDesignTokens
 import com.ofetv.core.player.OfePlayerController
 import com.ofetv.core.player.PlaybackUiState
 import com.ofetv.core.player.PlayerFactory
@@ -65,6 +68,9 @@ data class TvLibraryUiState(
     val selectedVodMetadata: VodMetadata? = null,
     val activeRecordingId: Long? = null,
     val activeChannel: Channel? = null,
+    val previousChannel: Channel? = null,
+    val isBrowseOpen: Boolean = true,
+    val zapFilterMode: ChannelFilterMode = ChannelFilterMode.ALL,
     val playbackState: PlaybackUiState = PlaybackUiState(),
     val multiviewState: MultiviewUiState = MultiviewUiState(),
     val isMultiviewOpen: Boolean = false,
@@ -88,6 +94,18 @@ data class TvLibraryUiState(
             else -> visibleLiveChannels.filter { it.groupTitle == selectedGroup }
         }
 
+    /** Unified live channel list shared by both zapping and the in-player channel drawer. */
+    val playerChannelContext: List<Channel>
+        get() = ChannelNavigator.filterChannels(
+            channels = visibleLiveChannels,
+            filterMode = zapFilterMode,
+            currentGroup = activeChannel?.groupTitle,
+            isFavorite = { it.isFavorite },
+            groupOf = { it.groupTitle },
+            nameOf = { it.name },
+            numberOf = { it.channelNumber },
+        ).ifEmpty { visibleLiveChannels }
+
     companion object {
         const val GROUP_ALL = "All"
         const val GROUP_FAVORITES = "Favorites"
@@ -108,11 +126,11 @@ class TvLibraryViewModel @Inject constructor(
     private val tmdbMetadataClient: TmdbMetadataClient,
     private val reminderScheduler: ProgramReminderScheduler,
     private val analyticsTracker: AnalyticsTracker,
+    private val playerController: OfePlayerController,
     playerFactory: PlayerFactory,
     epgDao: EpgDao,
 ) : ViewModel() {
 
-    private val playerController = OfePlayerController(playerFactory)
     private val multiviewController = MultiviewController(playerFactory)
 
     val exoPlayer: ExoPlayer?
@@ -123,6 +141,9 @@ class TvLibraryViewModel @Inject constructor(
     private val selectedGroup = MutableStateFlow(TvLibraryUiState.GROUP_ALL)
     private val searchQuery = MutableStateFlow("")
     private val activeChannel = MutableStateFlow<Channel?>(null)
+    private val previousChannel = MutableStateFlow<Channel?>(null)
+    private val isBrowseOpen = MutableStateFlow(true)
+    private val zapFilterMode = MutableStateFlow(ChannelFilterMode.ALL)
     private val activeRecordingId = MutableStateFlow<Long?>(null)
     private val isMultiviewOpen = MutableStateFlow(false)
     private val backupJsonPreview = MutableStateFlow<String?>(null)
@@ -179,13 +200,23 @@ class TvLibraryViewModel @Inject constructor(
         MiscSnapshot(s, msg, b, u, history, vodMeta)
     }
 
+    private val playerSessionFlow = combine(
+        activeChannel,
+        previousChannel,
+        isBrowseOpen,
+        zapFilterMode,
+        playerController.state,
+    ) { active, prev, browseOpen, filterMode, playback ->
+        PlayerSessionSnapshot(active, prev, browseOpen, filterMode, playback)
+    }
+
     val uiState: StateFlow<TvLibraryUiState> = combine(
         catalogFlow,
         epgAndSearchFlow,
         advancedFlow,
-        combine(activeChannel, playerController.state) { ch, pb -> ch to pb },
+        playerSessionFlow,
         miscFlow,
-    ) { catalog, epgSearch, adv, (active, playback), misc ->
+    ) { catalog, epgSearch, adv, session, misc ->
         TvLibraryUiState(
             playlists = catalog.playlists,
             liveChannels = catalog.live,
@@ -203,8 +234,11 @@ class TvLibraryViewModel @Inject constructor(
             recentHistory = misc.recentHistory,
             selectedVodMetadata = misc.vodMetadata,
             activeRecordingId = adv.activeRecordingId,
-            activeChannel = active,
-            playbackState = playback,
+            activeChannel = session.activeChannel,
+            previousChannel = session.previousChannel,
+            isBrowseOpen = session.isBrowseOpen,
+            zapFilterMode = session.zapFilterMode,
+            playbackState = session.playbackState,
             multiviewState = adv.multiviewState,
             isMultiviewOpen = adv.isMultiviewOpen,
             appPreferences = adv.preferences,
@@ -229,8 +263,13 @@ class TvLibraryViewModel @Inject constructor(
 
     fun playChannel(channel: Channel) {
         persistActiveWatchProgress()
+        val current = activeChannel.value
+        if (current != null && current.id != channel.id) {
+            previousChannel.value = current
+        }
         multiviewController.releaseAll()
         isMultiviewOpen.value = false
+        isBrowseOpen.value = false
         activeChannel.value = channel
         viewModelScope.launch {
             val resumeMs = if (channel.mediaType != MediaType.LIVE) {
@@ -246,9 +285,45 @@ class TvLibraryViewModel @Inject constructor(
                 startPositionMs = resumeMs,
                 decoderMode = prefs.decoderMode,
                 bufferProfile = prefs.bufferProfile,
+                title = channel.name,
+                subtitle = channel.groupTitle,
             )
             playlistRepository.recordWatchProgress(channel, resumeMs, 0L)
         }
+    }
+
+    fun retryCurrentChannel() {
+        val current = activeChannel.value ?: return
+        playChannel(current)
+    }
+
+    fun openBrowseKeepingPlayback() {
+        isBrowseOpen.value = true
+    }
+
+    fun returnToFullscreenPlayer() {
+        if (activeChannel.value != null) {
+            isBrowseOpen.value = false
+        }
+    }
+
+    fun setZapFilterMode(mode: ChannelFilterMode) {
+        zapFilterMode.value = mode
+    }
+
+    fun recallLastChannel() {
+        val prev = previousChannel.value ?: return
+        playChannel(prev)
+    }
+
+    fun tuneByNumber(number: Int): Boolean {
+        val target = ChannelNavigator.findByNumber(
+            channels = uiState.value.visibleLiveChannels,
+            targetNumber = number,
+            numberOf = { it.channelNumber },
+        ) ?: return false
+        playChannel(target)
+        return true
     }
 
     fun playFromHistory(entry: WatchHistoryEntity) {
@@ -360,28 +435,30 @@ class TvLibraryViewModel @Inject constructor(
         persistActiveWatchProgress()
         playerController.release()
         activeChannel.value = null
+        isBrowseOpen.value = true
     }
 
     fun zapNext() {
-        val list = uiState.value.filteredLiveChannels
-        if (list.isEmpty()) return
-        val currentIdx = list.indexOfFirst { it.id == activeChannel.value?.id }
-        playChannel(list[(currentIdx + 1) % list.size])
+        val list = uiState.value.playerChannelContext
+        val next = ChannelNavigator.nextChannel(list, activeChannel.value?.id) { it.id } ?: return
+        playChannel(next)
     }
 
     fun zapPrevious() {
-        val list = uiState.value.filteredLiveChannels
-        if (list.isEmpty()) return
-        val currentIdx = list.indexOfFirst { it.id == activeChannel.value?.id }
-        val prevIdx = if (currentIdx <= 0) list.lastIndex else currentIdx - 1
-        playChannel(list[prevIdx])
+        val list = uiState.value.playerChannelContext
+        val prev = ChannelNavigator.previousChannel(list, activeChannel.value?.id) { it.id } ?: return
+        playChannel(prev)
     }
 
     fun togglePlayPause() = playerController.togglePlayPause()
 
-    fun seekBackward() = playerController.seekRelativeMs(-15_000L)
+    fun play() = playerController.play()
 
-    fun seekForward() = playerController.seekRelativeMs(15_000L)
+    fun pause() = playerController.pause()
+
+    fun seekBackward() = playerController.seekRelativeMs(-OfeDesignTokens.SEEK_STEP_MS)
+
+    fun seekForward() = playerController.seekRelativeMs(OfeDesignTokens.SEEK_STEP_MS)
 
     fun jumpToLiveEdge() = playerController.jumpToLiveEdge()
 
@@ -660,6 +737,14 @@ class TvLibraryViewModel @Inject constructor(
         val multiviewState: MultiviewUiState,
         val isMultiviewOpen: Boolean,
         val preferences: AppPreferences,
+    )
+
+    private data class PlayerSessionSnapshot(
+        val activeChannel: Channel?,
+        val previousChannel: Channel?,
+        val isBrowseOpen: Boolean,
+        val zapFilterMode: ChannelFilterMode,
+        val playbackState: PlaybackUiState,
     )
 
     private data class MiscSnapshot(

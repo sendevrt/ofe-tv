@@ -55,7 +55,7 @@ fun TvEpgGrid(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        items(channels.take(150), key = { it.id }) { channel ->
+        items(channels, key = { it.id }) { channel ->
             val programs = channel.epgChannelId?.let { epgByChannel[it] }.orEmpty()
 
             Row(
