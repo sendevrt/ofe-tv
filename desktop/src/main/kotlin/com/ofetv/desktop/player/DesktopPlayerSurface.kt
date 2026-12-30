@@ -42,6 +42,7 @@ import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormat
 import uk.co.caprica.vlcj.player.embedded.videosurface.callback.BufferFormatCallbackAdapter
 import uk.co.caprica.vlcj.player.embedded.videosurface.callback.RenderCallback
 import uk.co.caprica.vlcj.player.embedded.videosurface.callback.format.RV32BufferFormat
+import uk.co.caprica.vlcj.player.renderer.RendererItem
 import java.awt.Desktop
 import java.net.URI
 import java.nio.ByteBuffer
@@ -269,6 +270,16 @@ class DesktopPlayerController(
         val next = modes[(_state.value.aspectMode.ordinal + 1) % modes.size]
         _state.update { it.copy(aspectMode = next) }
         return next
+    }
+
+    fun setRenderer(rendererItem: RendererItem?) {
+        val mp = ensurePlayer() ?: return
+        runCatching {
+            mp.setRenderer(rendererItem)
+            _state.value.currentUrl?.let { url ->
+                mp.media().play(url)
+            }
+        }
     }
 
     fun stop() {

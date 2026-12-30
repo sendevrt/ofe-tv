@@ -16,6 +16,9 @@ import com.ofetv.desktop.data.DesktopPlaylistFetcher
 import com.ofetv.desktop.data.DesktopPostHogClient
 import com.ofetv.desktop.data.DesktopSentry
 import com.ofetv.desktop.data.DesktopStateStore
+import com.ofetv.desktop.player.CastProtocol
+import com.ofetv.desktop.player.DesktopCastDevice
+import com.ofetv.desktop.player.DesktopCastManager
 import com.ofetv.desktop.player.DesktopPlayerController
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -76,6 +79,7 @@ class DesktopAppState(
     private val dvrRecorder: DesktopDvrRecorder,
     val analytics: DesktopPostHogClient,
     val playerController: DesktopPlayerController,
+    val castManager: DesktopCastManager,
     private val scope: CoroutineScope,
 ) {
     var store by mutableStateOf(storage.load())
@@ -122,6 +126,14 @@ class DesktopAppState(
 
     var multiviewChannels by mutableStateOf<List<DesktopChannel>>(emptyList())
     var multiviewAudioIdx by mutableIntStateOf(0)
+
+    var castDevices by mutableStateOf<List<DesktopCastDevice>>(emptyList())
+        private set
+    var activeCastDevice by mutableStateOf<DesktopCastDevice?>(null)
+        private set
+    var isScanningCast by mutableStateOf(false)
+        private set
+    var showCastDialog by mutableStateOf(false)
 
     var isSyncing by mutableStateOf(false)
         private set
@@ -221,12 +233,77 @@ class DesktopAppState(
             previousChannel = prev
         }
         activeChannel = channel
-        playerController.play(
-            streamUrl = channel.streamUrl,
-            userAgent = channel.userAgent,
-            referrer = channel.referrer,
-        )
+        val dlnaTarget = activeCastDevice?.takeIf { it.protocol == CastProtocol.DLNA }
+        if (dlnaTarget != null) {
+            castChannelToDevice(dlnaTarget, channel)
+        } else {
+            playerController.play(
+                streamUrl = channel.streamUrl,
+                userAgent = channel.userAgent,
+                referrer = channel.referrer,
+            )
+        }
         revealHud()
+    }
+
+    fun openCastDialog() {
+        showCastDialog = true
+        scanCastDevices()
+    }
+
+    fun scanCastDevices() {
+        if (isScanningCast) return
+        scope.launch {
+            isScanningCast = true
+            runCatching { castManager.discoverDevices() }
+                .onSuccess { castDevices = it }
+                .onFailure { showToast("Cast scan failed: ${it.message}") }
+            isScanningCast = false
+        }
+    }
+
+    fun castChannelToDevice(device: DesktopCastDevice, channel: DesktopChannel? = activeChannel) {
+        val targetChannel = channel ?: return
+        analytics.track("feature_used", mapOf("feature" to "desktop_cast_${device.protocol.name.lowercase()}"))
+        when (device.protocol) {
+            CastProtocol.CHROMECAST -> {
+                activeCastDevice = device
+                playerController.setRenderer(device.vlcRendererItem)
+                showToast("Casting to ${device.name}")
+                showCastDialog = false
+            }
+            CastProtocol.DLNA -> {
+                scope.launch {
+                    showToast("Connecting to ${device.name}...")
+                    runCatching {
+                        castManager.castToDlna(device, targetChannel.streamUrl, targetChannel.name)
+                    }.onSuccess {
+                        activeCastDevice = device
+                        playerController.stop()
+                        showToast("Casting ${targetChannel.name} to ${device.name}")
+                        showCastDialog = false
+                    }.onFailure { err ->
+                        showToast("DLNA cast failed: ${err.message ?: "Unable to connect"}")
+                    }
+                }
+            }
+        }
+    }
+
+    fun stopCasting() {
+        val current = activeCastDevice ?: return
+        activeCastDevice = null
+        when (current.protocol) {
+            CastProtocol.CHROMECAST -> playerController.setRenderer(null)
+            CastProtocol.DLNA -> {
+                scope.launch { castManager.stopDlna(current) }
+                activeChannel?.let { ch ->
+                    playerController.play(ch.streamUrl, ch.userAgent, ch.referrer)
+                }
+            }
+        }
+        showToast("Returned playback to this device")
+        showCastDialog = false
     }
 
     fun closePlayer() {

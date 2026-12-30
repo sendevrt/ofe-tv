@@ -51,6 +51,7 @@ import com.ofetv.desktop.data.DesktopLocalStorage
 import com.ofetv.desktop.data.DesktopPlaylistFetcher
 import com.ofetv.desktop.data.DesktopPostHogClient
 import com.ofetv.desktop.data.DesktopSentry
+import com.ofetv.desktop.player.DesktopCastManager
 import com.ofetv.desktop.player.DesktopPlayerController
 import com.ofetv.desktop.ui.DesktopAppState
 import com.ofetv.desktop.ui.DesktopDesignTokens
@@ -98,6 +99,7 @@ fun main() {
         val dvrRecorder = remember { DesktopDvrRecorder(okHttpClient, storage) }
         val analytics = remember { DesktopPostHogClient(okHttpClient) }
         val playerController = remember { DesktopPlayerController() }
+        val castManager = remember { DesktopCastManager(okHttpClient) }
 
         val appState = remember {
             DesktopAppState(
@@ -106,12 +108,16 @@ fun main() {
                 dvrRecorder = dvrRecorder,
                 analytics = analytics,
                 playerController = playerController,
+                castManager = castManager,
                 scope = scope,
             )
         }
 
-        DisposableEffect(playerController) {
-            onDispose { playerController.release() }
+        DisposableEffect(playerController, castManager) {
+            onDispose {
+                playerController.release()
+                castManager.release()
+            }
         }
 
         val windowState = rememberWindowState(width = 1280.dp, height = 800.dp)
@@ -157,6 +163,7 @@ fun main() {
         Window(
             onCloseRequest = {
                 playerController.release()
+                castManager.release()
                 DesktopSentry.close()
                 exitApplication()
             },
@@ -227,6 +234,12 @@ fun main() {
                         text = "Mute / Unmute",
                         enabled = appState.activeChannel != null,
                         onClick = { appState.playerController.toggleMute() },
+                    )
+                    Separator()
+                    Item(
+                        text = "Cast to TV...",
+                        enabled = appState.activeChannel != null,
+                        onClick = { appState.openCastDialog() },
                     )
                 }
             }

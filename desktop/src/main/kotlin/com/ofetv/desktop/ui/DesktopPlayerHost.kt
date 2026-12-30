@@ -36,6 +36,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.WidthFull
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -60,6 +63,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -208,6 +212,26 @@ fun DesktopPlayerHost(
                 color = accent,
                 modifier = Modifier.align(Alignment.Center),
             )
+        }
+
+        // Active TV Cast status banner
+        appState.activeCastDevice?.let { castDev ->
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(DesktopDesignTokens.ScrimHeavy, RoundedCornerShape(14.dp))
+                    .border(1.dp, accent, RoundedCornerShape(14.dp))
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Default.CastConnected, contentDescription = null, tint = accent, modifier = Modifier.size(36.dp))
+                Text("Casting to ${castDev.name}", fontWeight = FontWeight.Bold, color = DesktopDesignTokens.TextPrimary)
+                Text("${channel.name} • ${castDev.protocol.label}", color = DesktopDesignTokens.TextMuted)
+                Button(onClick = { appState.stopCasting() }) {
+                    Text("Stop Casting (Play Here)")
+                }
+            }
         }
 
         // Stream error card with Retry / Next / External recovery
@@ -493,6 +517,13 @@ fun DesktopPlayerHost(
                                     tint = if (isChannelRecording) DesktopDesignTokens.Danger else Color.White,
                                 )
                             }
+                            IconButton(onClick = { appState.openCastDialog(); appState.bumpHud() }) {
+                                Icon(
+                                    if (appState.activeCastDevice != null) Icons.Default.CastConnected else Icons.Default.Cast,
+                                    contentDescription = "Cast to TV",
+                                    tint = if (appState.activeCastDevice != null) accent else Color.White,
+                                )
+                            }
                             IconButton(onClick = { DesktopVlcSupport.openExternally(channel.streamUrl) }) {
                                 Icon(
                                     Icons.AutoMirrored.Filled.ExitToApp,
@@ -575,7 +606,107 @@ fun DesktopPlayerHost(
                 )
             }
         }
+
+        if (appState.showCastDialog) {
+            DesktopCastPickerDialog(
+                appState = appState,
+                onDismiss = { appState.showCastDialog = false },
+            )
+        }
     }
+}
+
+@Composable
+private fun DesktopCastPickerDialog(
+    appState: DesktopAppState,
+    onDismiss: () -> Unit,
+) {
+    val accent = appState.accentColor
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = DesktopDesignTokens.BgSurface,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Default.Cast, contentDescription = null, tint = accent)
+                Text("Cast to Smart TV", fontWeight = FontWeight.Bold, color = DesktopDesignTokens.TextPrimary)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.width(380.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                if (appState.isScanningCast) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(18.dp), color = accent, strokeWidth = 2.dp)
+                        Text("Scanning Wi-Fi for Hisense / DLNA / Chromecast TVs...", color = DesktopDesignTokens.TextSecondary)
+                    }
+                }
+                if (appState.castDevices.isEmpty() && !appState.isScanningCast) {
+                    Text(
+                        text = "No TVs found on this network yet. Make sure your TV and computer are on the same Wi-Fi (and DLNA / Chromecast is enabled on your TV).",
+                        color = DesktopDesignTokens.TextMuted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                } else {
+                    appState.castDevices.forEach { device ->
+                        val isActive = appState.activeCastDevice?.id == device.id
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(
+                                    if (isActive) accent.copy(alpha = 0.2f) else DesktopDesignTokens.BgElevated,
+                                    RoundedCornerShape(8.dp),
+                                )
+                                .clickable { appState.castChannelToDevice(device) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = device.name,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isActive) accent else DesktopDesignTokens.TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = device.protocol.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = DesktopDesignTokens.TextMuted,
+                                )
+                            }
+                            if (isActive) {
+                                Text("Connected", color = accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (appState.activeCastDevice != null) {
+                    TextButton(onClick = { appState.stopCasting() }) {
+                        Text("Stop Casting", color = DesktopDesignTokens.DangerSoft)
+                    }
+                }
+                TextButton(onClick = { appState.scanCastDevices() }, enabled = !appState.isScanningCast) {
+                    Text("Rescan")
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Close")
+                }
+            }
+        },
+    )
 }
 
 @Composable

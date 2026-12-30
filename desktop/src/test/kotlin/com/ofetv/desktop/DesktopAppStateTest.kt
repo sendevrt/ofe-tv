@@ -10,6 +10,7 @@ import com.ofetv.desktop.data.DesktopPlaylistType
 import com.ofetv.desktop.data.DesktopPostHogClient
 import com.ofetv.desktop.data.DesktopPreferences
 import com.ofetv.desktop.data.DesktopStateStore
+import com.ofetv.desktop.player.DesktopCastManager
 import com.ofetv.desktop.player.DesktopPlayerController
 import com.ofetv.desktop.ui.DesktopAppState
 import com.ofetv.desktop.ui.DesktopChannelFilter
@@ -57,6 +58,7 @@ class DesktopAppStateTest {
             dvrRecorder = DesktopDvrRecorder(client, storage),
             analytics = DesktopPostHogClient(client),
             playerController = controller,
+            castManager = DesktopCastManager(client),
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
         )
     }
