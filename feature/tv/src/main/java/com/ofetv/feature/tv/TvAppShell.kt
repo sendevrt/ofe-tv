@@ -91,6 +91,7 @@ fun TvAppShell(
     val libraryState by libraryViewModel.uiState.collectAsStateWithLifecycle()
     val accentColor = Color(libraryState.appPreferences.accentTheme.primaryArgb)
     var hasAutoPlayed by remember { mutableStateOf(false) }
+    var selectedSection by remember { mutableStateOf(TvSection.LIVE_TV) }
 
     LaunchedEffect(
         disclaimerAccepted,
@@ -137,11 +138,28 @@ fun TvAppShell(
                     val programs = active.epgChannelId?.let { libraryState.epgByChannel[it] }.orEmpty()
                     TvPlayerOverlay(
                         channel = active,
+                        allChannels = libraryState.visibleLiveChannels,
+                        epgByChannel = libraryState.epgByChannel,
                         exoPlayer = libraryViewModel.exoPlayer,
                         playbackState = libraryState.playbackState,
                         epgPrograms = programs,
                         isRecording = libraryState.activeRecordingId != null,
                         autoFrameRateEnabled = libraryState.appPreferences.autoFrameRateEnabled,
+                        onSelectChannel = libraryViewModel::playChannel,
+                        onNavigateToSection = { sectionName ->
+                            libraryViewModel.stopPlayback()
+                            selectedSection = when (sectionName) {
+                                "EPG" -> TvSection.EPG
+                                "MULTIVIEW" -> {
+                                    libraryViewModel.openMultiview(active)
+                                    TvSection.MULTIVIEW
+                                }
+                                "MOVIES" -> TvSection.MOVIES
+                                "PLAYLISTS" -> TvSection.PLAYLISTS
+                                "SETTINGS" -> TvSection.SETTINGS
+                                else -> TvSection.LIVE_TV
+                            }
+                        },
                         onZapPrevious = libraryViewModel::zapPrevious,
                         onZapNext = libraryViewModel::zapNext,
                         onTogglePlayPause = libraryViewModel::togglePlayPause,
@@ -160,6 +178,8 @@ fun TvAppShell(
                 }
                 else -> TvMainContent(
                     state = libraryState,
+                    selectedSection = selectedSection,
+                    onSelectSection = { selectedSection = it },
                     onSelectGroup = libraryViewModel::selectGroup,
                     onSearchQueryChange = libraryViewModel::updateSearchQuery,
                     onPlayChannel = libraryViewModel::playChannel,
@@ -268,6 +288,8 @@ private fun TvLegalDisclaimerScreen(onAccept: () -> Unit) {
 @Composable
 private fun TvMainContent(
     state: TvLibraryUiState,
+    selectedSection: TvSection,
+    onSelectSection: (TvSection) -> Unit,
     onSelectGroup: (String) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onPlayChannel: (Channel) -> Unit,
@@ -301,8 +323,6 @@ private fun TvMainContent(
     onTogglePlaylist: (Long, Boolean) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
 ) {
-    var selectedSection by remember { mutableStateOf(TvSection.LIVE_TV) }
-
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -327,7 +347,7 @@ private fun TvMainContent(
             TvSection.entries.forEach { section ->
                 val isSelected = section == selectedSection
                 Button(
-                    onClick = { selectedSection = section },
+                    onClick = { onSelectSection(section) },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(imageVector = section.icon, contentDescription = section.label)

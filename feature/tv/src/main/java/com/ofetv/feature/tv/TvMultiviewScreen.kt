@@ -1,5 +1,6 @@
 package com.ofetv.feature.tv
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -46,6 +47,10 @@ fun TvMultiviewScreen(
     onRemoveSlot: (Int) -> Unit,
     onCloseMultiview: () -> Unit,
 ) {
+    BackHandler(enabled = true) {
+        onCloseMultiview()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()

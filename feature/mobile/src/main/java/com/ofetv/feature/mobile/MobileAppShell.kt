@@ -105,10 +105,12 @@ fun MobileAppShell(
                     val programs = active.epgChannelId?.let { libraryState.epgByChannel[it] }.orEmpty()
                     MobilePlayerScreen(
                         channel = active,
+                        allChannels = libraryState.visibleLiveChannels,
                         exoPlayer = libraryViewModel.exoPlayer,
                         playbackState = libraryState.playbackState,
                         epgPrograms = programs,
                         isRecording = libraryState.activeRecordingId != null,
+                        onSelectChannel = libraryViewModel::playChannel,
                         onZapPrevious = libraryViewModel::zapPrevious,
                         onZapNext = libraryViewModel::zapNext,
                         onTogglePlayPause = libraryViewModel::togglePlayPause,
