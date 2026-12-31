@@ -39,10 +39,10 @@ android {
 
     defaultConfig {
         applicationId = "com.ofetv.app"
-        minSdk = 24
+        minSdk = 21
         targetSdk = 35
-        versionCode = 136
-        versionName = "1.3.6"
+        versionCode = 137
+        versionName = "1.3.7"
 
         val posthogApiKey = configProp("OFE_TV_POSTHOG_API_KEY", "posthogApiKey", "")
         val posthogHost = configProp("OFE_TV_POSTHOG_HOST", "posthogHost", "https://us.i.posthog.com")
@@ -64,6 +64,9 @@ android {
                     storePassword = signingProp("OFE_TV_KEYSTORE_PASSWORD", "storePassword")
                     keyAlias = signingProp("OFE_TV_KEY_ALIAS", "keyAlias")
                     keyPassword = signingProp("OFE_TV_KEY_PASSWORD", "keyPassword")
+                    enableV1Signing = true
+                    enableV2Signing = true
+                    enableV3Signing = true
                 }
             }
         }
