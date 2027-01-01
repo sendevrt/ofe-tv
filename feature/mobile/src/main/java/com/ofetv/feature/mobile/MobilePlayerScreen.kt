@@ -52,8 +52,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -71,6 +73,7 @@ import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
@@ -126,6 +129,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.AsyncImage
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
+import com.ofetv.core.data.preferences.VideoQualityCap
 import com.ofetv.core.player.AspectRatioMode
 import com.ofetv.core.player.ChannelFilterMode
 import com.ofetv.core.player.ChannelNavigator
@@ -174,6 +178,8 @@ fun MobilePlayerScreen(
     onSetAspectRatioMode: (AspectRatioMode) -> Unit,
     onToggleFavorite: () -> Unit,
     onAddToWatchlist: () -> Unit = {},
+    onSelectVideoQualityCap: (VideoQualityCap) -> Unit = {},
+    onSelectVideoTrack: (TrackOption?) -> Unit = {},
     onSelectAudio: (TrackOption) -> Unit,
     onSelectSubtitle: (TrackOption?) -> Unit,
     onMinimizeToMiniPlayer: () -> Unit,
@@ -901,6 +907,9 @@ fun MobilePlayerScreen(
                                 ) {
                                     Icon(Icons.Default.AspectRatio, contentDescription = "Aspect Ratio", tint = Color.White)
                                 }
+                                IconButton(onClick = { bumpInteraction(); trackDialogMode = "quality" }) {
+                                    Icon(Icons.Default.HighQuality, contentDescription = "Video Quality", tint = Color.White)
+                                }
                                 IconButton(onClick = { bumpInteraction(); trackDialogMode = "audio" }) {
                                     Icon(Icons.Default.Audiotrack, contentDescription = "Audio", tint = Color.White)
                                 }
@@ -1159,6 +1168,7 @@ fun MobilePlayerScreen(
                             )
                         }
                         IconButton(onClick = onCycleAspectRatio) { Icon(Icons.Default.AspectRatio, contentDescription = "Aspect") }
+                        IconButton(onClick = { trackDialogMode = "quality" }) { Icon(Icons.Default.HighQuality, contentDescription = "Video Quality") }
                         IconButton(onClick = { trackDialogMode = "audio" }) { Icon(Icons.Default.Audiotrack, contentDescription = "Audio") }
                         IconButton(onClick = { trackDialogMode = "sub" }) { Icon(Icons.Default.Subtitles, contentDescription = "Subtitles") }
                     }
@@ -1351,48 +1361,112 @@ fun MobilePlayerScreen(
     if (trackDialogMode != null) {
         AlertDialog(
             onDismissRequest = { trackDialogMode = null },
-            title = { Text(if (trackDialogMode == "audio") "Audio Tracks" else "Subtitles") },
+            title = {
+                Text(
+                    when (trackDialogMode) {
+                        "quality" -> "Video Quality & Data Saver"
+                        "audio" -> "Audio Tracks"
+                        else -> "Subtitles"
+                    },
+                )
+            },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (trackDialogMode == "audio") {
-                        if (playbackState.audioTracks.isEmpty()) {
-                            Text("No alternate audio tracks detected.")
-                        } else {
-                            playbackState.audioTracks.forEach { track ->
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    when (trackDialogMode) {
+                        "quality" -> {
+                            Text(
+                                text = "Max Quality (applies to all channels)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = OfeDesignTokens.TextMuted,
+                            )
+                            VideoQualityCap.entries.forEach { cap ->
+                                val isSelected = !playbackState.isManualVideoQuality && playbackState.videoQualityCap == cap
+                                Text(
+                                    text = if (isSelected) "✓ ${cap.label}" else cap.label,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (isSelected) MaterialTheme.colorScheme.primary else OfeDesignTokens.TextPrimary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            onSelectVideoQualityCap(cap)
+                                            trackDialogMode = null
+                                        }
+                                        .padding(vertical = 6.dp),
+                                )
+                            }
+                            if (playbackState.videoTracks.size > 1) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "Available Stream Qualities",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = OfeDesignTokens.TextMuted,
+                                )
+                                playbackState.videoTracks.forEach { track ->
+                                    val isSelected = playbackState.isManualVideoQuality && track.isSelected
+                                    Text(
+                                        text = if (isSelected) "✓ ${track.label}" else track.label,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onSelectVideoTrack(track)
+                                                trackDialogMode = null
+                                            }
+                                            .padding(vertical = 6.dp),
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "This channel provides a single fixed video quality. Use Anti-Stutter buffer in Settings for slow connections.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = OfeDesignTokens.TextMuted,
+                                )
+                            }
+                        }
+                        "audio" -> {
+                            if (playbackState.audioTracks.isEmpty()) {
+                                Text("No alternate audio tracks detected.")
+                            } else {
+                                playbackState.audioTracks.forEach { track ->
+                                    Text(
+                                        text = if (track.isSelected) "✓ ${track.label}" else track.label,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onSelectAudio(track)
+                                                trackDialogMode = null
+                                            }
+                                            .padding(vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = "Off",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        onSelectSubtitle(null)
+                                        trackDialogMode = null
+                                    }
+                                    .padding(vertical = 8.dp),
+                            )
+                            playbackState.subtitleTracks.forEach { track ->
                                 Text(
                                     text = if (track.isSelected) "✓ ${track.label}" else track.label,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
-                                            onSelectAudio(track)
+                                            onSelectSubtitle(track)
                                             trackDialogMode = null
                                         }
                                         .padding(vertical = 8.dp),
                                 )
                             }
-                        }
-                    } else {
-                        Text(
-                            text = "Off",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSelectSubtitle(null)
-                                    trackDialogMode = null
-                                }
-                                .padding(vertical = 8.dp),
-                        )
-                        playbackState.subtitleTracks.forEach { track ->
-                            Text(
-                                text = if (track.isSelected) "✓ ${track.label}" else track.label,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        onSelectSubtitle(track)
-                                        trackDialogMode = null
-                                    }
-                                    .padding(vertical = 8.dp),
-                            )
                         }
                     }
                 }

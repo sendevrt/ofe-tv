@@ -199,11 +199,26 @@ class DesktopPlayerController(
         return player
     }
 
+    private var lastUserAgent: String? = null
+    private var lastReferrer: String? = null
+    private var lastMaxVideoWidth: Int = 0
+    private var lastMaxVideoHeight: Int = 0
+    private var lastNetworkCachingMs: Int = 1500
+
     fun play(
         streamUrl: String,
         userAgent: String? = null,
         referrer: String? = null,
+        maxVideoWidth: Int = lastMaxVideoWidth,
+        maxVideoHeight: Int = lastMaxVideoHeight,
+        networkCachingMs: Int = lastNetworkCachingMs,
     ) {
+        lastUserAgent = userAgent
+        lastReferrer = referrer
+        lastMaxVideoWidth = maxVideoWidth
+        lastMaxVideoHeight = maxVideoHeight
+        lastNetworkCachingMs = networkCachingMs.coerceIn(300, 10_000)
+
         _state.update {
             it.copy(
                 currentUrl = streamUrl,
@@ -215,7 +230,16 @@ class DesktopPlayerController(
         val options = buildList {
             userAgent?.ifBlank { null }?.let { add(":http-user-agent=$it") }
             referrer?.ifBlank { null }?.let { add(":http-referrer=$it") }
-            add(":network-caching=1200")
+            add(":network-caching=$lastNetworkCachingMs")
+            if (maxVideoHeight > 0) {
+                add(":adaptive-maxheight=$maxVideoHeight")
+                if (maxVideoWidth > 0) {
+                    add(":adaptive-maxwidth=$maxVideoWidth")
+                }
+                if (maxVideoHeight <= 480) {
+                    add(":adaptive-logic=lowest")
+                }
+            }
         }.toTypedArray()
         runCatching {
             mp.media().play(streamUrl, *options)
@@ -233,7 +257,14 @@ class DesktopPlayerController(
 
     fun retry() {
         val url = _state.value.currentUrl ?: return
-        play(url)
+        play(
+            streamUrl = url,
+            userAgent = lastUserAgent,
+            referrer = lastReferrer,
+            maxVideoWidth = lastMaxVideoWidth,
+            maxVideoHeight = lastMaxVideoHeight,
+            networkCachingMs = lastNetworkCachingMs,
+        )
     }
 
     fun togglePlayPause() {

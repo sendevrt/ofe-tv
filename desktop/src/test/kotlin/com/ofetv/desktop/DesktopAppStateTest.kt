@@ -1,5 +1,6 @@
 package com.ofetv.desktop
 
+import com.ofetv.desktop.data.DesktopBufferProfile
 import com.ofetv.desktop.data.DesktopChannel
 import com.ofetv.desktop.data.DesktopDvrRecorder
 import com.ofetv.desktop.data.DesktopLocalStorage
@@ -10,6 +11,7 @@ import com.ofetv.desktop.data.DesktopPlaylistType
 import com.ofetv.desktop.data.DesktopPostHogClient
 import com.ofetv.desktop.data.DesktopPreferences
 import com.ofetv.desktop.data.DesktopStateStore
+import com.ofetv.desktop.data.DesktopVideoQualityCap
 import com.ofetv.desktop.data.DesktopWatchlistColor
 import com.ofetv.desktop.data.DesktopWatchlistIcon
 import java.io.File
@@ -189,6 +191,21 @@ class DesktopAppStateTest {
         state.deleteWatchlist(wlId)
         assertTrue(state.watchlists.isEmpty())
         assertEquals(null, state.drawerWatchlistId)
+
+        state.playerController.release()
+    }
+
+    @Test
+    fun `persists video quality cap and slow-network buffer profile`() {
+        val state = createSeededState()
+        assertEquals(DesktopVideoQualityCap.AUTO, state.store.preferences.videoQualityCap)
+        assertEquals(DesktopBufferProfile.BALANCED, state.store.preferences.bufferProfile)
+
+        state.setVideoQualityCap(DesktopVideoQualityCap.P480)
+        state.setBufferProfile(DesktopBufferProfile.LARGE_BUFFER)
+
+        assertEquals(DesktopVideoQualityCap.P480, state.store.preferences.videoQualityCap)
+        assertEquals(DesktopBufferProfile.LARGE_BUFFER, state.store.preferences.bufferProfile)
 
         state.playerController.release()
     }

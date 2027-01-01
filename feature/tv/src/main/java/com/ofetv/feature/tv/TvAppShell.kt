@@ -71,6 +71,7 @@ import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.preferences.BufferProfile
 import com.ofetv.core.data.preferences.DecoderMode
 import com.ofetv.core.data.preferences.SmbConfig
+import com.ofetv.core.data.preferences.VideoQualityCap
 import com.ofetv.core.data.update.AppUpdateChecker
 import com.ofetv.core.player.OfeBrandLogoMark
 import com.ofetv.core.player.OfeDesignTokens
@@ -213,6 +214,8 @@ fun TvAppShell(
                         onCycleAspectRatio = libraryViewModel::cycleAspectRatio,
                         onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
                         onAddToWatchlist = { libraryViewModel.openWatchlistPicker(active) },
+                        onSelectVideoQualityCap = libraryViewModel::setVideoQualityCap,
+                        onSelectVideoTrack = libraryViewModel::selectVideoTrack,
                         onSelectAudio = libraryViewModel::selectAudioTrack,
                         onSelectSubtitle = libraryViewModel::selectSubtitleTrack,
                         onOpenHomeKeepPlaying = libraryViewModel::openBrowseKeepingPlayback,
@@ -258,6 +261,7 @@ fun TvAppShell(
                     onSaveTmdbKey = libraryViewModel::saveTmdbApiKey,
                     onSelectDecoderMode = libraryViewModel::setDecoderMode,
                     onSelectBufferProfile = libraryViewModel::setBufferProfile,
+                    onSelectVideoQualityCap = libraryViewModel::setVideoQualityCap,
                     onAdjustEpgOffset = libraryViewModel::adjustEpgOffset,
                     onToggleAutoPlayLast = libraryViewModel::toggleAutoPlayLastChannel,
                     onToggleStartOnBoot = libraryViewModel::toggleStartOnBoot,
@@ -414,6 +418,7 @@ private fun TvMainContent(
     onSaveTmdbKey: (String) -> Unit,
     onSelectDecoderMode: (DecoderMode) -> Unit,
     onSelectBufferProfile: (BufferProfile) -> Unit,
+    onSelectVideoQualityCap: (VideoQualityCap) -> Unit,
     onAdjustEpgOffset: (Int) -> Unit,
     onToggleAutoPlayLast: (Boolean) -> Unit,
     onToggleStartOnBoot: (Boolean) -> Unit,
@@ -706,6 +711,7 @@ private fun TvMainContent(
                         onSaveTmdbKey = onSaveTmdbKey,
                         onSelectDecoderMode = onSelectDecoderMode,
                         onSelectBufferProfile = onSelectBufferProfile,
+                        onSelectVideoQualityCap = onSelectVideoQualityCap,
                         onAdjustEpgOffset = onAdjustEpgOffset,
                         onToggleAutoPlayLast = onToggleAutoPlayLast,
                         onToggleStartOnBoot = onToggleStartOnBoot,
@@ -1024,6 +1030,7 @@ private fun TvSettingsPane(
     onSaveTmdbKey: (String) -> Unit,
     onSelectDecoderMode: (DecoderMode) -> Unit,
     onSelectBufferProfile: (BufferProfile) -> Unit,
+    onSelectVideoQualityCap: (VideoQualityCap) -> Unit,
     onAdjustEpgOffset: (Int) -> Unit,
     onToggleAutoPlayLast: (Boolean) -> Unit,
     onToggleStartOnBoot: (Boolean) -> Unit,
@@ -1129,6 +1136,14 @@ private fun TvSettingsPane(
                 BufferProfile.entries.forEach { profile ->
                     Button(onClick = { onSelectBufferProfile(profile) }) {
                         Text(if (state.appPreferences.bufferProfile == profile) "✓ ${profile.label}" else profile.label)
+                    }
+                }
+            }
+            Text("Max Video Quality (Data Saver):", color = Color(0xFF94A3B8))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(VideoQualityCap.entries, key = { it.name }) { cap ->
+                    Button(onClick = { onSelectVideoQualityCap(cap) }) {
+                        Text(if (state.appPreferences.videoQualityCap == cap) "✓ ${cap.label}" else cap.label)
                     }
                 }
             }

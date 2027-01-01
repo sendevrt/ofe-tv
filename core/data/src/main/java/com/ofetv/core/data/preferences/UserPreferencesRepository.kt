@@ -40,6 +40,19 @@ enum class BufferProfile(
     LARGE_BUFFER("Anti-Stutter", 30_000, 90_000, 3_000, 6_000),
 }
 
+enum class VideoQualityCap(
+    val label: String,
+    val maxWidth: Int,
+    val maxHeight: Int,
+    val maxBitrateBps: Int,
+) {
+    AUTO("Auto (Best)", Int.MAX_VALUE, Int.MAX_VALUE, Int.MAX_VALUE),
+    P1080("High (1080p)", 1920, 1080, 6_000_000),
+    P720("Medium (720p)", 1280, 720, 3_000_000),
+    P480("Data Saver (480p)", 854, 480, 1_500_000),
+    P360("Slow Network (360p)", 640, 360, 700_000),
+}
+
 data class SmbConfig(
     val enabled: Boolean = false,
     val host: String = "",
@@ -65,6 +78,7 @@ data class AppPreferences(
     val epgTimeOffsetHours: Int = 0,
     val decoderMode: DecoderMode = DecoderMode.AUTO,
     val bufferProfile: BufferProfile = BufferProfile.BALANCED,
+    val videoQualityCap: VideoQualityCap = VideoQualityCap.AUTO,
 )
 
 @Singleton
@@ -90,6 +104,7 @@ class UserPreferencesRepository @Inject constructor(
         val EPG_OFFSET_HOURS = androidx.datastore.preferences.core.intPreferencesKey("epg_offset_hours")
         val DECODER_MODE = stringPreferencesKey("decoder_mode")
         val BUFFER_PROFILE = stringPreferencesKey("buffer_profile")
+        val VIDEO_QUALITY_CAP = stringPreferencesKey("video_quality_cap")
     }
 
     val preferences: Flow<AppPreferences> = dataStore.data.map { prefs ->
@@ -97,6 +112,7 @@ class UserPreferencesRepository @Inject constructor(
         val theme = AccentTheme.entries.firstOrNull { it.name == themeName } ?: AccentTheme.AFRICAN_GOLD
         val decoder = DecoderMode.entries.firstOrNull { it.name == prefs[Keys.DECODER_MODE] } ?: DecoderMode.AUTO
         val buffer = BufferProfile.entries.firstOrNull { it.name == prefs[Keys.BUFFER_PROFILE] } ?: BufferProfile.BALANCED
+        val qualityCap = VideoQualityCap.entries.firstOrNull { it.name == prefs[Keys.VIDEO_QUALITY_CAP] } ?: VideoQualityCap.AUTO
         AppPreferences(
             disclaimerAccepted = prefs[Keys.DISCLAIMER_ACCEPTED] ?: false,
             parentalControlEnabled = prefs[Keys.PARENTAL_ENABLED] ?: false,
@@ -118,6 +134,7 @@ class UserPreferencesRepository @Inject constructor(
             epgTimeOffsetHours = (prefs[Keys.EPG_OFFSET_HOURS] ?: 0).coerceIn(-12, 12),
             decoderMode = decoder,
             bufferProfile = buffer,
+            videoQualityCap = qualityCap,
         )
     }
 
@@ -209,6 +226,10 @@ class UserPreferencesRepository @Inject constructor(
 
     suspend fun setBufferProfile(profile: BufferProfile) {
         dataStore.edit { prefs -> prefs[Keys.BUFFER_PROFILE] = profile.name }
+    }
+
+    suspend fun setVideoQualityCap(cap: VideoQualityCap) {
+        dataStore.edit { prefs -> prefs[Keys.VIDEO_QUALITY_CAP] = cap.name }
     }
 
     companion object {

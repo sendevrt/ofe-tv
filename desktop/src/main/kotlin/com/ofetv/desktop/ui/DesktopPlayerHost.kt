@@ -15,6 +15,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -29,8 +31,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.List
@@ -47,6 +51,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -98,7 +103,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ofetv.desktop.data.DesktopBufferProfile
 import com.ofetv.desktop.data.DesktopChannel
+import com.ofetv.desktop.data.DesktopVideoQualityCap
 import com.ofetv.desktop.data.DesktopPlaylistFetcher
 import com.ofetv.desktop.player.DesktopVideoCanvas
 import com.ofetv.desktop.player.DesktopVlcSupport
@@ -387,6 +394,13 @@ fun DesktopPlayerHost(
                                 tint = Color.White,
                             )
                         }
+                        IconButton(onClick = { appState.showQualityDialog = true; appState.bumpHud() }) {
+                            Icon(
+                                Icons.Default.HighQuality,
+                                contentDescription = "Video Quality & Buffer",
+                                tint = if (appState.store.preferences.videoQualityCap != DesktopVideoQualityCap.AUTO) accent else Color.White,
+                            )
+                        }
                         if (!appState.isFullscreen) {
                             IconButton(onClick = { appState.isTheatreMode = !appState.isTheatreMode; appState.bumpHud() }) {
                                 Icon(
@@ -621,6 +635,73 @@ fun DesktopPlayerHost(
             DesktopCastPickerDialog(
                 appState = appState,
                 onDismiss = { appState.showCastDialog = false },
+            )
+        }
+
+        if (appState.showQualityDialog) {
+            @OptIn(ExperimentalLayoutApi::class)
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { appState.showQualityDialog = false },
+                title = { Text("Video Quality & Slow Network") },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Max Video Quality (for adaptive streams)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DesktopDesignTokens.TextMuted,
+                        )
+                        DesktopVideoQualityCap.entries.forEach { cap ->
+                            val selected = appState.store.preferences.videoQualityCap == cap
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        appState.setVideoQualityCap(cap)
+                                        appState.showQualityDialog = false
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (selected) "✓ ${cap.label}" else cap.label,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (selected) accent else DesktopDesignTokens.TextPrimary,
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Network Buffer",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = DesktopDesignTokens.TextMuted,
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            DesktopBufferProfile.entries.forEach { profile ->
+                                FilterChip(
+                                    selected = appState.store.preferences.bufferProfile == profile,
+                                    onClick = { appState.setBufferProfile(profile) },
+                                    label = { Text(profile.label) },
+                                )
+                            }
+                        }
+                        Text(
+                            text = "Tip: If a channel only sends a single fixed quality, Anti-Stutter (4s) buffer still helps smooth out slow connections.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DesktopDesignTokens.TextMuted,
+                        )
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { appState.showQualityDialog = false }) {
+                        Text("Close")
+                    }
+                },
             )
         }
     }

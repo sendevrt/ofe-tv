@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Pause
@@ -88,6 +89,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.ofetv.core.data.model.Channel
 import com.ofetv.core.data.model.EpgProgram
+import com.ofetv.core.data.preferences.VideoQualityCap
 import com.ofetv.core.player.AutoFrameRateController
 import com.ofetv.core.player.ChannelFilterMode
 import com.ofetv.core.player.ChannelNavigator
@@ -142,6 +144,8 @@ fun TvPlayerOverlay(
     onCycleAspectRatio: () -> Unit,
     onToggleFavorite: () -> Unit,
     onAddToWatchlist: () -> Unit = {},
+    onSelectVideoQualityCap: (VideoQualityCap) -> Unit = {},
+    onSelectVideoTrack: (TrackOption?) -> Unit = {},
     onSelectAudio: (TrackOption) -> Unit,
     onSelectSubtitle: (TrackOption?) -> Unit,
     onOpenHomeKeepPlaying: () -> Unit,
@@ -836,6 +840,8 @@ fun TvPlayerOverlay(
                 onCycleSleepTimer = onCycleSleepTimer,
                 onToggleRecord = onToggleRecord,
                 onOpenMultiview = onOpenMultiview,
+                onSelectVideoQualityCap = onSelectVideoQualityCap,
+                onSelectVideoTrack = onSelectVideoTrack,
                 onSelectAudio = onSelectAudio,
                 onSelectSubtitle = onSelectSubtitle,
                 onLaunchExternal = { activity?.let { ExternalPlayerLauncher.launch(it, channel) } },
@@ -1140,6 +1146,8 @@ private fun TvPlayerSettingsSheet(
     onCycleSleepTimer: () -> Unit,
     onToggleRecord: () -> Unit,
     onOpenMultiview: () -> Unit,
+    onSelectVideoQualityCap: (VideoQualityCap) -> Unit,
+    onSelectVideoTrack: (TrackOption?) -> Unit,
     onSelectAudio: (TrackOption) -> Unit,
     onSelectSubtitle: (TrackOption?) -> Unit,
     onLaunchExternal: () -> Unit,
@@ -1210,6 +1218,33 @@ private fun TvPlayerSettingsSheet(
             Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
             Text("Open in External Player")
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(Icons.Default.HighQuality, contentDescription = null, tint = accent)
+            Text("Video Quality (Data Saver)", fontWeight = FontWeight.Bold, color = OfeDesignTokens.TextPrimary)
+        }
+        VideoQualityCap.entries.forEach { cap ->
+            val isSelected = !playbackState.isManualVideoQuality && playbackState.videoQualityCap == cap
+            Button(onClick = { onSelectVideoQualityCap(cap) }, modifier = Modifier.fillMaxWidth()) {
+                Text(if (isSelected) "✓ ${cap.label}" else cap.label)
+            }
+        }
+        if (playbackState.videoTracks.size > 1) {
+            Text("Stream Qualities", style = MaterialTheme.typography.labelMedium, color = OfeDesignTokens.TextMuted)
+            playbackState.videoTracks.forEach { track ->
+                val isSelected = playbackState.isManualVideoQuality && track.isSelected
+                Button(onClick = { onSelectVideoTrack(track) }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (isSelected) "✓ ${track.label}" else track.label)
+                }
+            }
+        } else {
+            Text(
+                text = "Single fixed stream quality from provider.",
+                style = MaterialTheme.typography.bodySmall,
+                color = OfeDesignTokens.TextMuted,
+            )
         }
 
         Spacer(modifier = Modifier.height(6.dp))

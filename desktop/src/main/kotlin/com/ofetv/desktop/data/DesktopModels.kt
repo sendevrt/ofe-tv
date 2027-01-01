@@ -28,6 +28,29 @@ enum class DesktopAccentTheme(val label: String, val primaryArgb: Long) {
 }
 
 @Serializable
+enum class DesktopVideoQualityCap(
+    val label: String,
+    val maxWidth: Int,
+    val maxHeight: Int,
+) {
+    AUTO("Auto (Best)", 0, 0),
+    P1080("High (1080p)", 1920, 1080),
+    P720("Medium (720p)", 1280, 720),
+    P480("Data Saver (480p)", 854, 480),
+    P360("Slow Network (360p)", 640, 360),
+}
+
+@Serializable
+enum class DesktopBufferProfile(
+    val label: String,
+    val networkCachingMs: Int,
+) {
+    LOW_LATENCY("Fast Zap (600ms)", 600),
+    BALANCED("Balanced (1.5s)", 1500),
+    LARGE_BUFFER("Anti-Stutter (4s)", 4000),
+}
+
+@Serializable
 data class DesktopPlaylist(
     val id: String,
     val name: String,
@@ -94,6 +117,8 @@ data class DesktopPreferences(
     val lockedGroups: List<String> = emptyList(),
     val favoriteUrls: List<String> = emptyList(),
     val recentChannelUrls: List<String> = emptyList(),
+    val videoQualityCap: DesktopVideoQualityCap = DesktopVideoQualityCap.AUTO,
+    val bufferProfile: DesktopBufferProfile = DesktopBufferProfile.BALANCED,
 )
 
 @Serializable

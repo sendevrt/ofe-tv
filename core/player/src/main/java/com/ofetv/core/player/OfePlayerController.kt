@@ -15,6 +15,7 @@ import com.ofetv.core.data.analytics.CrashReporter
 import com.ofetv.core.data.analytics.PerformanceHandle
 import com.ofetv.core.data.preferences.BufferProfile
 import com.ofetv.core.data.preferences.DecoderMode
+import com.ofetv.core.data.preferences.VideoQualityCap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -51,6 +52,9 @@ data class PlaybackUiState(
     val audioCodec: String? = null,
     val aspectRatioMode: AspectRatioMode = AspectRatioMode.FIT,
     val sleepTimerMinutes: Int? = null,
+    val videoTracks: List<TrackOption> = emptyList(),
+    val videoQualityCap: VideoQualityCap = VideoQualityCap.AUTO,
+    val isManualVideoQuality: Boolean = false,
     val audioTracks: List<TrackOption> = emptyList(),
     val subtitleTracks: List<TrackOption> = emptyList(),
 )
@@ -76,6 +80,7 @@ class OfePlayerController @Inject constructor(
     private var currentReferrer: String? = null
     private var currentDecoderMode: DecoderMode = DecoderMode.AUTO
     private var currentBufferProfile: BufferProfile = BufferProfile.BALANCED
+    private var currentVideoQualityCap: VideoQualityCap = VideoQualityCap.AUTO
     private var sleepTimerJob: Job? = null
     private var activeTuneSpan: PerformanceHandle? = null
 
@@ -104,6 +109,7 @@ class OfePlayerController @Inject constructor(
         }
 
         override fun onTracksChanged(tracks: Tracks) {
+            val videoList = mutableListOf<Pair<Int, TrackOption>>()
             val audioList = mutableListOf<TrackOption>()
             val subtitleList = mutableListOf<TrackOption>()
             var videoCodec: String? = null
@@ -114,10 +120,27 @@ class OfePlayerController @Inject constructor(
                 when (group.type) {
                     C.TRACK_TYPE_VIDEO -> {
                         for (i in 0 until group.length) {
-                            if (group.isTrackSelected(i)) {
-                                val fmt = group.getTrackFormat(i)
+                            val fmt = group.getTrackFormat(i)
+                            val selected = group.isTrackSelected(i)
+                            if (selected) {
                                 videoCodec = fmt.codecs ?: fmt.sampleMimeType?.substringAfter("/")
                                 if (fmt.frameRate > 0f) videoFps = fmt.frameRate
+                            }
+                            if (group.isTrackSupported(i)) {
+                                val res = when {
+                                    fmt.height > 0 -> "${fmt.height}p"
+                                    fmt.width > 0 -> "${fmt.width}w"
+                                    else -> "Video ${i + 1}"
+                                }
+                                val bitrateLabel = when {
+                                    fmt.bitrate >= 1_000_000 -> "%.1f Mbps".format(fmt.bitrate / 1_000_000f)
+                                    fmt.bitrate > 0 -> "${fmt.bitrate / 1_000} kbps"
+                                    else -> null
+                                }
+                                val fpsLabel = if (fmt.frameRate >= 45f) "${fmt.frameRate.toInt()}fps" else null
+                                val label = listOfNotNull(res, bitrateLabel, fpsLabel).joinToString(" • ")
+                                val sortKey = (fmt.height.coerceAtLeast(0) * 10_000) + (fmt.bitrate.coerceAtLeast(0) / 10_000)
+                                videoList += sortKey to TrackOption(groupIdx, i, label, null, selected)
                             }
                         }
                     }
@@ -150,6 +173,7 @@ class OfePlayerController @Inject constructor(
                     videoCodec = videoCodec ?: it.videoCodec,
                     videoFrameRate = if (videoFps > 0f) videoFps else it.videoFrameRate,
                     audioCodec = audioCodec ?: it.audioCodec,
+                    videoTracks = videoList.sortedByDescending { pair -> pair.first }.map { pair -> pair.second },
                     audioTracks = audioList,
                     subtitleTracks = subtitleList,
                 )
@@ -186,6 +210,7 @@ class OfePlayerController @Inject constructor(
         startPositionMs: Long = 0L,
         decoderMode: DecoderMode = DecoderMode.AUTO,
         bufferProfile: BufferProfile = BufferProfile.BALANCED,
+        videoQualityCap: VideoQualityCap = currentVideoQualityCap,
         title: String? = null,
         subtitle: String? = null,
     ): ExoPlayer {
@@ -214,6 +239,7 @@ class OfePlayerController @Inject constructor(
         }
 
         val player = _exoPlayer!!
+        applyVideoQualityCap(videoQualityCap)
         activeTuneSpan?.finish(ok = true)
         activeTuneSpan = crashReporter.startTransaction("stream.tune", "media.playback").apply {
             setTag("decoder_mode", decoderMode.name)
@@ -233,6 +259,10 @@ class OfePlayerController @Inject constructor(
                 videoFrameRate = 0f,
                 videoCodec = null,
                 audioCodec = null,
+                videoTracks = emptyList(),
+                audioTracks = emptyList(),
+                subtitleTracks = emptyList(),
+                isManualVideoQuality = false,
             )
         }
         val metadata = MediaMetadata.Builder()
@@ -310,6 +340,42 @@ class OfePlayerController @Inject constructor(
         val next = modes[(_state.value.aspectRatioMode.ordinal + 1) % modes.size]
         _state.update { it.copy(aspectRatioMode = next) }
         return next
+    }
+
+    fun selectVideoQualityCap(cap: VideoQualityCap) {
+        applyVideoQualityCap(cap)
+    }
+
+    private fun applyVideoQualityCap(cap: VideoQualityCap) {
+        currentVideoQualityCap = cap
+        _state.update { it.copy(videoQualityCap = cap, isManualVideoQuality = false) }
+        val player = _exoPlayer ?: return
+        val builder = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+        if (cap == VideoQualityCap.AUTO) {
+            builder.clearVideoSizeConstraints()
+                .setMaxVideoBitrate(Int.MAX_VALUE)
+        } else {
+            builder.setMaxVideoSize(cap.maxWidth, cap.maxHeight)
+                .setMaxVideoBitrate(cap.maxBitrateBps)
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    fun selectVideoTrack(option: TrackOption?) {
+        val player = _exoPlayer ?: return
+        if (option == null) {
+            applyVideoQualityCap(currentVideoQualityCap)
+            return
+        }
+        val group = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
+        val params = player.trackSelectionParameters.buildUpon()
+            .clearVideoSizeConstraints()
+            .setMaxVideoBitrate(Int.MAX_VALUE)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, option.trackIndex))
+            .build()
+        player.trackSelectionParameters = params
+        _state.update { it.copy(isManualVideoQuality = true) }
     }
 
     fun selectAudioTrack(option: TrackOption) {

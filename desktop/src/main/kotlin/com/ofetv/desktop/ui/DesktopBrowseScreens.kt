@@ -61,11 +61,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ofetv.desktop.DesktopBuildConfig
 import com.ofetv.desktop.data.DesktopAccentTheme
+import com.ofetv.desktop.data.DesktopBufferProfile
 import com.ofetv.desktop.data.DesktopChannel
 import com.ofetv.desktop.data.DesktopPlaylist
 import com.ofetv.desktop.data.DesktopPlaylistFetcher
 import com.ofetv.desktop.data.DesktopPlaylistType
 import com.ofetv.desktop.data.DesktopSentry
+import com.ofetv.desktop.data.DesktopVideoQualityCap
 import com.ofetv.desktop.player.DesktopMultiviewVideoSurface
 import com.ofetv.desktop.player.DesktopVlcSupport
 import java.text.SimpleDateFormat
@@ -645,6 +647,26 @@ fun DesktopSettingsPane(appState: DesktopAppState) {
                     selected = appState.store.preferences.accentTheme == theme,
                     onClick = { appState.setAccentTheme(theme) },
                     label = { Text(theme.label) },
+                )
+            }
+        }
+        Text("Max Video Quality (Data Saver)", fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(DesktopVideoQualityCap.entries, key = { it.name }) { cap ->
+                FilterChip(
+                    selected = appState.store.preferences.videoQualityCap == cap,
+                    onClick = { appState.setVideoQualityCap(cap) },
+                    label = { Text(cap.label) },
+                )
+            }
+        }
+        Text("Network Buffer Profile", fontWeight = FontWeight.Bold)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(DesktopBufferProfile.entries, key = { it.name }) { profile ->
+                FilterChip(
+                    selected = appState.store.preferences.bufferProfile == profile,
+                    onClick = { appState.setBufferProfile(profile) },
+                    label = { Text(profile.label) },
                 )
             }
         }

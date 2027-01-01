@@ -18,7 +18,9 @@ import com.ofetv.core.data.model.WatchlistColor
 import com.ofetv.core.data.model.WatchlistIcon
 import com.ofetv.core.data.preferences.AccentTheme
 import com.ofetv.core.data.preferences.AppPreferences
+import com.ofetv.core.data.preferences.BufferProfile
 import com.ofetv.core.data.preferences.UserPreferencesRepository
+import com.ofetv.core.data.preferences.VideoQualityCap
 import com.ofetv.core.data.repository.PlaylistRepository
 import com.ofetv.core.data.update.AppUpdateChecker
 import com.ofetv.core.data.update.UpdateInfo
@@ -360,11 +362,15 @@ class MobileLibraryViewModel @Inject constructor(
             } else {
                 0L
             }
+            val prefs = uiState.value.appPreferences
             playerController.playStream(
                 streamUrl = channel.streamUrl,
                 userAgent = channel.userAgent,
                 referrer = channel.referrer,
                 startPositionMs = resumeMs,
+                decoderMode = prefs.decoderMode,
+                bufferProfile = prefs.bufferProfile,
+                videoQualityCap = prefs.videoQualityCap,
                 title = channel.name,
                 subtitle = channel.groupTitle,
             )
@@ -491,6 +497,27 @@ class MobileLibraryViewModel @Inject constructor(
 
     fun setAccentTheme(theme: AccentTheme) {
         viewModelScope.launch { preferencesRepository.setAccentTheme(theme) }
+    }
+
+    fun setBufferProfile(profile: BufferProfile) {
+        viewModelScope.launch {
+            preferencesRepository.setBufferProfile(profile)
+            statusMessage.value = "Network buffer: ${profile.label}"
+        }
+    }
+
+    fun setVideoQualityCap(cap: VideoQualityCap) {
+        playerController.selectVideoQualityCap(cap)
+        viewModelScope.launch {
+            preferencesRepository.setVideoQualityCap(cap)
+            analyticsTracker.trackFeatureUsed("video_quality_${cap.name.lowercase()}", "mobile")
+            statusMessage.value = "Max video quality: ${cap.label}"
+        }
+    }
+
+    fun selectVideoTrack(option: TrackOption?) {
+        playerController.selectVideoTrack(option)
+        statusMessage.value = option?.let { "Video quality: ${it.label}" } ?: "Video quality: Auto"
     }
 
     fun checkForUpdates() {

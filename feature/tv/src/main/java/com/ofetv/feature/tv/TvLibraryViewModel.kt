@@ -28,6 +28,7 @@ import com.ofetv.core.data.preferences.BufferProfile
 import com.ofetv.core.data.preferences.DecoderMode
 import com.ofetv.core.data.preferences.SmbConfig
 import com.ofetv.core.data.preferences.UserPreferencesRepository
+import com.ofetv.core.data.preferences.VideoQualityCap
 import com.ofetv.core.data.repository.PlaylistRepository
 import com.ofetv.core.data.update.AppUpdateChecker
 import com.ofetv.core.data.update.UpdateInfo
@@ -429,6 +430,7 @@ class TvLibraryViewModel @Inject constructor(
                 startPositionMs = resumeMs,
                 decoderMode = prefs.decoderMode,
                 bufferProfile = prefs.bufferProfile,
+                videoQualityCap = prefs.videoQualityCap,
                 title = channel.name,
                 subtitle = channel.groupTitle,
             )
@@ -512,6 +514,20 @@ class TvLibraryViewModel @Inject constructor(
 
     fun setBufferProfile(profile: BufferProfile) {
         viewModelScope.launch { preferencesRepository.setBufferProfile(profile) }
+    }
+
+    fun setVideoQualityCap(cap: VideoQualityCap) {
+        playerController.selectVideoQualityCap(cap)
+        viewModelScope.launch {
+            preferencesRepository.setVideoQualityCap(cap)
+            analyticsTracker.trackFeatureUsed("video_quality_${cap.name.lowercase()}", "tv")
+            statusMessage.value = "Max video quality: ${cap.label}"
+        }
+    }
+
+    fun selectVideoTrack(option: TrackOption?) {
+        playerController.selectVideoTrack(option)
+        statusMessage.value = option?.let { "Video quality: ${it.label}" } ?: "Video quality: Auto"
     }
 
     fun adjustEpgOffset(deltaHours: Int) {

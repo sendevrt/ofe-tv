@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import com.ofetv.desktop.data.DesktopAccentTheme
+import com.ofetv.desktop.data.DesktopBufferProfile
 import com.ofetv.desktop.data.DesktopChannel
 import com.ofetv.desktop.data.DesktopDvrRecorder
 import com.ofetv.desktop.data.DesktopEpgProgram
@@ -17,6 +18,7 @@ import com.ofetv.desktop.data.DesktopPlaylistFetcher
 import com.ofetv.desktop.data.DesktopPostHogClient
 import com.ofetv.desktop.data.DesktopSentry
 import com.ofetv.desktop.data.DesktopStateStore
+import com.ofetv.desktop.data.DesktopVideoQualityCap
 import com.ofetv.desktop.data.DesktopWatchlist
 import com.ofetv.desktop.data.DesktopWatchlistColor
 import com.ofetv.desktop.data.DesktopWatchlistIcon
@@ -148,6 +150,7 @@ class DesktopAppState(
     var isScanningCast by mutableStateOf(false)
         private set
     var showCastDialog by mutableStateOf(false)
+    var showQualityDialog by mutableStateOf(false)
 
     var isSyncing by mutableStateOf(false)
         private set
@@ -434,10 +437,14 @@ class DesktopAppState(
         if (dlnaTarget != null) {
             castChannelToDevice(dlnaTarget, channel)
         } else {
+            val prefs = store.preferences
             playerController.play(
                 streamUrl = channel.streamUrl,
                 userAgent = channel.userAgent,
                 referrer = channel.referrer,
+                maxVideoWidth = prefs.videoQualityCap.maxWidth,
+                maxVideoHeight = prefs.videoQualityCap.maxHeight,
+                networkCachingMs = prefs.bufferProfile.networkCachingMs,
             )
         }
         revealHud()
@@ -495,7 +502,15 @@ class DesktopAppState(
             CastProtocol.DLNA -> {
                 scope.launch { castManager.stopDlna(current) }
                 activeChannel?.let { ch ->
-                    playerController.play(ch.streamUrl, ch.userAgent, ch.referrer)
+                    val prefs = store.preferences
+                    playerController.play(
+                        streamUrl = ch.streamUrl,
+                        userAgent = ch.userAgent,
+                        referrer = ch.referrer,
+                        maxVideoWidth = prefs.videoQualityCap.maxWidth,
+                        maxVideoHeight = prefs.videoQualityCap.maxHeight,
+                        networkCachingMs = prefs.bufferProfile.networkCachingMs,
+                    )
                 }
             }
         }
@@ -602,6 +617,43 @@ class DesktopAppState(
         updateStore { it.copy(preferences = it.preferences.copy(accentTheme = theme)) }
     }
 
+    fun setVideoQualityCap(cap: DesktopVideoQualityCap) {
+        updateStore { it.copy(preferences = it.preferences.copy(videoQualityCap = cap)) }
+        analytics.track("feature_used", mapOf("feature" to "video_quality_${cap.name.lowercase()}"))
+        showToast("Max Quality: ${cap.label}")
+        activeChannel?.let { ch ->
+            if (activeCastDevice == null) {
+                val prefs = store.preferences
+                playerController.play(
+                    streamUrl = ch.streamUrl,
+                    userAgent = ch.userAgent,
+                    referrer = ch.referrer,
+                    maxVideoWidth = cap.maxWidth,
+                    maxVideoHeight = cap.maxHeight,
+                    networkCachingMs = prefs.bufferProfile.networkCachingMs,
+                )
+            }
+        }
+    }
+
+    fun setBufferProfile(profile: DesktopBufferProfile) {
+        updateStore { it.copy(preferences = it.preferences.copy(bufferProfile = profile)) }
+        showToast("Buffer: ${profile.label}")
+        activeChannel?.let { ch ->
+            if (activeCastDevice == null) {
+                val prefs = store.preferences
+                playerController.play(
+                    streamUrl = ch.streamUrl,
+                    userAgent = ch.userAgent,
+                    referrer = ch.referrer,
+                    maxVideoWidth = prefs.videoQualityCap.maxWidth,
+                    maxVideoHeight = prefs.videoQualityCap.maxHeight,
+                    networkCachingMs = profile.networkCachingMs,
+                )
+            }
+        }
+    }
+
     fun adjustEpgOffset(deltaHours: Int) {
         updateStore {
             val next = (it.preferences.epgTimeOffsetHours + deltaHours).coerceIn(-12, 12)
@@ -669,6 +721,14 @@ class DesktopAppState(
      * Never accidentally closes/kills the player!
      */
     fun handleEscape(): Boolean {
+        if (showQualityDialog) {
+            showQualityDialog = false
+            return true
+        }
+        if (showCastDialog) {
+            showCastDialog = false
+            return true
+        }
         if (numberTuneDigits.isNotEmpty()) {
             numberTuneDigits = ""
             numberTuneJob?.cancel()

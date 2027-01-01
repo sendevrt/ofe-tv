@@ -84,6 +84,8 @@ import com.ofetv.core.data.model.PlaylistType
 import com.ofetv.core.data.model.Watchlist
 import com.ofetv.core.data.model.WatchlistIcon
 import com.ofetv.core.data.preferences.AccentTheme
+import com.ofetv.core.data.preferences.BufferProfile
+import com.ofetv.core.data.preferences.VideoQualityCap
 import com.ofetv.core.data.update.AppUpdateChecker
 import com.ofetv.core.player.LocalInPictureInPictureMode
 import com.ofetv.core.player.OfeBrandLogoMark
@@ -194,6 +196,8 @@ fun MobileAppShell(
                         onSetAspectRatioMode = libraryViewModel::setAspectRatioMode,
                         onToggleFavorite = { libraryViewModel.toggleFavorite(active) },
                         onAddToWatchlist = { libraryViewModel.openWatchlistPicker(active) },
+                        onSelectVideoQualityCap = libraryViewModel::setVideoQualityCap,
+                        onSelectVideoTrack = libraryViewModel::selectVideoTrack,
                         onSelectAudio = libraryViewModel::selectAudioTrack,
                         onSelectSubtitle = libraryViewModel::selectSubtitleTrack,
                         onMinimizeToMiniPlayer = libraryViewModel::minimizePlayer,
@@ -245,6 +249,8 @@ fun MobileAppShell(
                     onTogglePlaylist = libraryViewModel::togglePlaylist,
                     onDeletePlaylist = libraryViewModel::deletePlaylist,
                     onSelectTheme = libraryViewModel::setAccentTheme,
+                    onSelectVideoQualityCap = libraryViewModel::setVideoQualityCap,
+                    onSelectBufferProfile = libraryViewModel::setBufferProfile,
                     onToggleParental = libraryViewModel::toggleParentalControl,
                     onExportBackup = libraryViewModel::exportBackup,
                     onCheckForUpdates = libraryViewModel::checkForUpdates,
@@ -373,6 +379,8 @@ private fun MobileMainContent(
     onTogglePlaylist: (Long, Boolean) -> Unit,
     onDeletePlaylist: (Long) -> Unit,
     onSelectTheme: (AccentTheme) -> Unit,
+    onSelectVideoQualityCap: (VideoQualityCap) -> Unit,
+    onSelectBufferProfile: (BufferProfile) -> Unit,
     onToggleParental: (Boolean) -> Unit,
     onExportBackup: () -> Unit,
     onCheckForUpdates: () -> Unit,
@@ -793,6 +801,30 @@ private fun MobileMainContent(
                                         selected = state.appPreferences.accentTheme == theme,
                                         onClick = { onSelectTheme(theme) },
                                         label = { Text(theme.label) },
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            Text("Max Video Quality (Data Saver)", fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(VideoQualityCap.entries, key = { it.name }) { cap ->
+                                    FilterChip(
+                                        selected = state.appPreferences.videoQualityCap == cap,
+                                        onClick = { onSelectVideoQualityCap(cap) },
+                                        label = { Text(cap.label) },
+                                    )
+                                }
+                            }
+                        }
+                        item {
+                            Text("Network Buffer Profile", fontWeight = FontWeight.Bold)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(BufferProfile.entries, key = { it.name }) { profile ->
+                                    FilterChip(
+                                        selected = state.appPreferences.bufferProfile == profile,
+                                        onClick = { onSelectBufferProfile(profile) },
+                                        label = { Text(profile.label) },
                                     )
                                 }
                             }
